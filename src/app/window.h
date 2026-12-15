@@ -239,7 +239,9 @@ private:
   ScrollViewState m_contentScrollState;
 
   settings::Store m_store;
+  settings::Store m_outputsStore;
   std::string m_storeError;
+  std::string m_outputsStoreError;
   std::string m_applyNotice;
   bool m_applyNoticeError = false;
 

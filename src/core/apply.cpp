@@ -20,7 +20,6 @@
 namespace {
 
   constexpr Logger kLog("apply");
-  constexpr std::string_view kManagedFileName = "umbriel-settings.toml";
 
   std::string trim(std::string value) {
     const auto notSpace = [](unsigned char c) { return c != ' ' && c != '\t' && c != '\n' && c != '\r'; };
@@ -80,8 +79,10 @@ namespace {
     return output.empty() ? "the configuration did not validate" : output;
   }
 
-  std::string replaceManagedInclude(std::string text, std::string_view replacement) {
-    const std::string quoted = "\"" + std::string(kManagedFileName) + "\"";
+  std::string replaceQuotedInclude(
+      std::string text, std::string_view fileName, std::string_view replacement
+  ) {
+    const std::string quoted = "\"" + std::string(fileName) + "\"";
     const std::string quotedReplacement = "\"" + std::string(replacement) + "\"";
     std::size_t position = 0;
     while ((position = text.find(quoted, position)) != std::string::npos) {
@@ -100,10 +101,14 @@ namespace {
 
 namespace settings {
 
-  ApplyResult validateManagedSettings(
-      const std::filesystem::path& configPath, const std::filesystem::path& managedPath, const std::string& content
+  ApplyResult validateManagedFiles(
+      const std::filesystem::path& configPath, const std::vector<ManagedFileContent>& files
   ) {
     ApplyResult result;
+    if (files.empty()) {
+      result.ok = true;
+      return result;
+    }
 
     std::string mainText;
     std::string error;
@@ -112,27 +117,37 @@ namespace settings {
       return result;
     }
 
-    const std::filesystem::path directory = managedPath.parent_path();
-    const std::string tempName = "." + managedPath.filename().string() + ".candidate";
-    const std::filesystem::path tempManaged = directory / tempName;
+    std::string wrapperText = mainText;
+    const std::filesystem::path directory = configPath.parent_path();
     const std::filesystem::path wrapper = directory / ".umbriel-settings.validate.toml";
-
+    std::vector<std::filesystem::path> temporaryFiles;
     const auto removeTemporaryFiles = [&]() {
-      cleanup(tempManaged);
+      for (const auto& path : temporaryFiles) {
+        cleanup(path);
+      }
       cleanup(wrapper);
     };
 
-    if (!files::writeTextAtomic(tempManaged, content, &error)) {
-      result.error = "Could not write the candidate settings: " + error;
-      return result;
-    }
+    for (const ManagedFileContent& file : files) {
+      const std::filesystem::path fileDirectory = file.path.parent_path();
+      const std::string fileName = file.path.filename().string();
+      const std::string tempName = "." + fileName + ".candidate";
+      const std::filesystem::path tempManaged = fileDirectory / tempName;
+      temporaryFiles.push_back(tempManaged);
 
-    std::string wrapperText = replaceManagedInclude(mainText, tempName);
-    bool wrapperChanged = false;
-    if (!config_edit::ensureOptionalIncludeText(wrapperText, tempName, wrapperChanged, error)) {
-      removeTemporaryFiles();
-      result.error = "Could not prepare the validation config: " + error;
-      return result;
+      if (!files::writeTextAtomic(tempManaged, file.content, &error)) {
+        removeTemporaryFiles();
+        result.error = "Could not write the candidate settings: " + error;
+        return result;
+      }
+
+      wrapperText = replaceQuotedInclude(wrapperText, fileName, tempName);
+      bool wrapperChanged = false;
+      if (!config_edit::ensureOptionalIncludeText(wrapperText, tempName, wrapperChanged, error)) {
+        removeTemporaryFiles();
+        result.error = "Could not prepare the validation config: " + error;
+        return result;
+      }
     }
 
     if (!files::writeTextAtomic(wrapper, wrapperText, &error)) {
@@ -169,34 +184,51 @@ namespace settings {
     return result;
   }
 
-  ApplyResult publishManagedSettings(
-      const std::filesystem::path& configPath, const std::filesystem::path& managedPath, const std::string& content,
-      bool reloadConfig
+  ApplyResult validateManagedSettings(
+      const std::filesystem::path& configPath, const std::filesystem::path& managedPath, const std::string& content
+  ) {
+    return validateManagedFiles(configPath, {ManagedFileContent{.path = managedPath, .content = content}});
+  }
+
+  ApplyResult publishManagedFiles(
+      const std::filesystem::path& configPath, const std::vector<ManagedFileContent>& files, bool reloadConfig
   ) {
     ApplyResult result;
+    if (files.empty()) {
+      result.ok = true;
+      return result;
+    }
 
     // Validation passed. Keep the current files recoverable, then publish the
-    // candidate and add the optional include to the real config.
+    // candidates and add their optional includes to the real config.
     const auto configBackup = files::backupFile(configPath);
     if (!configBackup.empty()) {
       kLog.info("backed up config to {}", configBackup.string());
     }
-    const auto managedBackup = files::backupFile(managedPath);
-    if (!managedBackup.empty()) {
-      kLog.info("backed up managed settings to {}", managedBackup.string());
+    for (const ManagedFileContent& file : files) {
+      const auto managedBackup = files::backupFile(file.path);
+      if (!managedBackup.empty()) {
+        kLog.info("backed up managed settings to {}", managedBackup.string());
+      }
     }
 
     std::string error;
-    if (!files::writeTextAtomic(managedPath, content, &error)) {
-      result.error = "Configuration validated, but the managed settings file could not be written: " + error;
-      return result;
+    for (const ManagedFileContent& file : files) {
+      if (!files::writeTextAtomic(file.path, file.content, &error)) {
+        result.error = "Configuration validated, but the managed settings file could not be written: " + error;
+        return result;
+      }
+      result.managedWritten = true;
     }
-    result.managedWritten = true;
 
     bool includeChanged = false;
-    if (!config_edit::ensureOptionalInclude(configPath, kManagedFileName, includeChanged, error)) {
-      result.error = "Settings were saved, but the optional include could not be added: " + error;
-      return result;
+    for (const ManagedFileContent& file : files) {
+      bool changed = false;
+      if (!config_edit::ensureOptionalInclude(configPath, file.path.filename().string(), changed, error)) {
+        result.error = "Settings were saved, but the optional include could not be added: " + error;
+        return result;
+      }
+      includeChanged = includeChanged || changed;
     }
     result.includeChanged = includeChanged;
 
@@ -211,6 +243,13 @@ namespace settings {
 
     result.ok = true;
     return result;
+  }
+
+  ApplyResult publishManagedSettings(
+      const std::filesystem::path& configPath, const std::filesystem::path& managedPath, const std::string& content,
+      bool reloadConfig
+  ) {
+    return publishManagedFiles(configPath, {ManagedFileContent{.path = managedPath, .content = content}}, reloadConfig);
   }
 
   ApplyResult applyManagedSettings(

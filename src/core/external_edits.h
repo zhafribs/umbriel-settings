@@ -7,11 +7,17 @@
 
 namespace settings {
 
+  enum class FileEditFormat {
+    Ini,
+    XSettingsd,
+  };
+
   struct FileEdit {
     std::filesystem::path path;
     std::string section;
     std::string key;
     std::optional<std::string> value;
+    FileEditFormat format = FileEditFormat::Ini;
   };
 
   struct FileEditResult {

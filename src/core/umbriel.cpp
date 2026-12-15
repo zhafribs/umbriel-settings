@@ -197,6 +197,10 @@ namespace umbriel {
     return configDirectory() / managedFileName();
   }
 
+  std::filesystem::path managedOutputsConfigPath() {
+    return configDirectory() / managedOutputsFileName();
+  }
+
   bool includePresent(const std::filesystem::path& configPath, std::string_view fileName) {
     std::error_code ec;
     if (!std::filesystem::is_regular_file(configPath, ec) || ec) {
@@ -232,8 +236,10 @@ namespace umbriel {
     State state;
     state.configPath = configPath;
     state.managedPath = configPath.parent_path() / managedFileName();
+    state.outputsPath = configPath.parent_path() / managedOutputsFileName();
     std::error_code ec;
     state.managedExists = std::filesystem::is_regular_file(state.managedPath, ec) && !ec;
+    state.outputsExists = std::filesystem::is_regular_file(state.outputsPath, ec) && !ec;
     state.includePresent = includePresent(state.configPath, managedFileName());
 
     const command::Result versionResult = command::run({"umbriel", "--version"});

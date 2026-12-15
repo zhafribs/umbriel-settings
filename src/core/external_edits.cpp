@@ -126,6 +126,75 @@ namespace {
     return true;
   }
 
+  std::string xsettingsQuote(std::string_view value) {
+    std::string out = "\"";
+    for (const char c : value) {
+      if (c == '\\' || c == '"') {
+        out.push_back('\\');
+      }
+      out.push_back(c);
+    }
+    out.push_back('"');
+    return out;
+  }
+
+  bool setXsettingsKey(std::string& text, std::string_view key, const std::optional<std::string>& value) {
+    std::vector<std::string> lines;
+    std::size_t start = 0;
+    while (start <= text.size()) {
+      const std::size_t end = text.find('\n', start);
+      lines.emplace_back(text.substr(start, end == std::string::npos ? std::string::npos : end - start));
+      if (end == std::string::npos) {
+        break;
+      }
+      start = end + 1;
+    }
+
+    bool changed = false;
+    for (auto it = lines.begin(); it != lines.end();) {
+      const std::size_t first = it->find_first_not_of(" \t\r");
+      if (first == std::string::npos || it->compare(first, key.size(), key) != 0) {
+        ++it;
+        continue;
+      }
+      const std::size_t after = first + key.size();
+      if (after < it->size() && it->at(after) != ' ' && it->at(after) != '\t' && it->at(after) != '\r') {
+        ++it;
+        continue;
+      }
+      const bool cr = !it->empty() && it->back() == '\r';
+      if (!value.has_value()) {
+        it = lines.erase(it);
+      } else {
+        *it = std::string(key) + " " + xsettingsQuote(*value) + (cr ? "\r" : "");
+        ++it;
+      }
+      changed = true;
+      break;
+    }
+
+    if (!changed && value.has_value()) {
+      if (!lines.empty() && lines.back().empty()) {
+        lines.back() = std::string(key) + " " + xsettingsQuote(*value);
+      } else {
+        lines.push_back(std::string(key) + " " + xsettingsQuote(*value));
+      }
+      changed = true;
+    }
+    if (!changed) {
+      return false;
+    }
+
+    text.clear();
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+      if (i != 0) {
+        text.push_back('\n');
+      }
+      text += lines[i];
+    }
+    return true;
+  }
+
 } // namespace
 
 namespace settings {
@@ -158,9 +227,11 @@ namespace settings {
       }
 
       for (const FileEdit& edit : group.edits) {
-        const bool changed = edit.value.has_value()
-            ? ini::setKey(group.text, edit.section, edit.key, *edit.value)
-            : ini::removeKey(group.text, edit.section, edit.key);
+        const bool changed = edit.format == FileEditFormat::XSettingsd
+            ? setXsettingsKey(group.text, edit.key, edit.value)
+            : edit.value.has_value()
+                ? ini::setKey(group.text, edit.section, edit.key, *edit.value)
+                : ini::removeKey(group.text, edit.section, edit.key);
         group.changed = group.changed || changed;
       }
 

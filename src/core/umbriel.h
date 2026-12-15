@@ -68,7 +68,9 @@ namespace umbriel {
     std::string version;
     std::filesystem::path configPath;
     std::filesystem::path managedPath;
+    std::filesystem::path outputsPath;
     bool managedExists = false;
+    bool outputsExists = false;
     bool includePresent = false;
     std::vector<Output> outputs;
     std::optional<Colors> colors;
@@ -79,7 +81,9 @@ namespace umbriel {
   [[nodiscard]] std::filesystem::path configDirectory();
   [[nodiscard]] std::filesystem::path defaultConfigPath();
   [[nodiscard]] std::filesystem::path managedConfigPath();
+  [[nodiscard]] std::filesystem::path managedOutputsConfigPath();
   [[nodiscard]] constexpr std::string_view managedFileName() { return "umbriel-settings.toml"; }
+  [[nodiscard]] constexpr std::string_view managedOutputsFileName() { return "umbriel-outputs.toml"; }
 
   [[nodiscard]] State query(const std::filesystem::path& configPath);
   [[nodiscard]] bool includePresent(const std::filesystem::path& configPath, std::string_view fileName);

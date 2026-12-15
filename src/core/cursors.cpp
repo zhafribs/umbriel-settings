@@ -53,6 +53,10 @@ namespace {
     return xdg::configHome() / std::string(version) / "settings.ini";
   }
 
+  std::filesystem::path xsettingsPath() {
+    return xdg::configHome() / "xsettingsd" / "xsettingsd.conf";
+  }
+
   bool fileExists(const std::filesystem::path& path) {
     std::error_code ec;
     return std::filesystem::is_regular_file(path, ec) && !ec;
@@ -285,6 +289,20 @@ namespace cursors {
           .section = "Settings",
           .key = "gtk-cursor-theme-size",
           .value = draft.resetAll ? std::nullopt : std::optional<std::string>(std::to_string(draft.size)),
+      });
+    }
+    if (fileExists(xsettingsPath())) {
+      edits.push_back(settings::FileEdit{
+          .path = xsettingsPath(),
+          .key = "Gtk/CursorThemeName",
+          .value = theme,
+          .format = settings::FileEditFormat::XSettingsd,
+      });
+      edits.push_back(settings::FileEdit{
+          .path = xsettingsPath(),
+          .key = "Gtk/CursorThemeSize",
+          .value = draft.resetAll ? std::nullopt : std::optional<std::string>(std::to_string(draft.size)),
+          .format = settings::FileEditFormat::XSettingsd,
       });
     }
     return edits;

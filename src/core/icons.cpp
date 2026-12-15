@@ -53,6 +53,10 @@ namespace {
 
   std::filesystem::path kdePath() { return xdg::configHome() / "kdeglobals"; }
 
+  std::filesystem::path xsettingsPath() {
+    return xdg::configHome() / "xsettingsd" / "xsettingsd.conf";
+  }
+
   std::string qtPlatform() {
     const char* value = std::getenv("QT_QPA_PLATFORMTHEME");
     return value == nullptr ? std::string{} : lower(value);
@@ -162,6 +166,15 @@ namespace icons {
           .exists = true,
       });
     }
+    if (fileExists(xsettingsPath())) {
+      result.push_back(Target{
+          .label = "Xsettingsd",
+          .path = xsettingsPath(),
+          .key = "Net/IconThemeName",
+          .exists = true,
+          .format = settings::FileEditFormat::XSettingsd,
+      });
+    }
     return result;
   }
 
@@ -179,6 +192,7 @@ namespace icons {
           .section = target.section,
           .key = target.key,
           .value = value,
+          .format = target.format,
       });
     }
     return edits;

@@ -736,6 +736,11 @@ bool SettingsWindow::initialize(
     m_applyNotice = m_storeError;
     m_applyNoticeError = true;
   }
+  m_outputsStore.setPath(m_state.outputsPath);
+  if (!m_outputsStore.load(&m_outputsStoreError) && m_applyNotice.empty()) {
+    m_applyNotice = m_outputsStoreError;
+    m_applyNoticeError = true;
+  }
   m_keybindModKey = effectiveModKey().value_or("Super");
   reloadKeybinds();
   reloadIconThemes();
@@ -1592,10 +1597,11 @@ void SettingsWindow::resetGeneralPage() {
 }
 
 bool SettingsWindow::hasPendingChanges() const {
-  if (!m_store.loaded()) {
+  if (!m_store.loaded() && !m_outputsStore.loaded()) {
     return false;
   }
-  return m_store.dirty() || m_icons.dirty() || m_cursorDraft.dirty() || m_defaultApps.dirty();
+  return m_store.dirty() || m_outputsStore.dirty() || m_icons.dirty() || m_cursorDraft.dirty()
+      || m_defaultApps.dirty();
 }
 
 void SettingsWindow::reloadIconThemes() {
@@ -1793,7 +1799,7 @@ void SettingsWindow::captureOutputLayoutBaseline() {
     for (const std::string_view key :
          {"layout.mode", "layout.scrolling.default_extent_fraction", "workspace_axis", "cyclic_workspaces"}) {
       const std::string path = "output." + output.name + "." + std::string(key);
-      if (const toml::node* node = m_store.get(path); node != nullptr) {
+      if (const toml::node* node = m_outputsStore.get(path); node != nullptr) {
         m_outputBaseline.emplace(path, schema_values::tomlToJson(*node));
       }
     }
@@ -1850,7 +1856,8 @@ void SettingsWindow::resetLayoutPage() {
   for (const umbriel::Output& output : m_state.outputs) {
     outputs.push_back(output.name);
   }
-  const std::size_t removed = schema_values::resetLayout(m_store, m_schema, outputs);
+  std::size_t removed = schema_values::resetLayout(m_store, m_schema, outputs);
+  removed += schema_values::resetLayout(m_outputsStore, m_schema, outputs);
   m_workspaceRuleDraft.reset();
   m_workspaceRuleEditKey.clear();
   m_workspaceRuleError.clear();
@@ -1935,6 +1942,7 @@ void SettingsWindow::resetAutostartPage() {
 
 void SettingsWindow::discardChanges() {
   m_store.discard();
+  m_outputsStore.discard();
   m_icons.discard();
   m_cursorDraft.discard();
   m_defaultApps.discard();
@@ -1956,6 +1964,9 @@ void SettingsWindow::discardChanges() {
   if (!m_store.loadError().empty()) {
     m_applyNotice = m_store.loadError();
     m_applyNoticeError = true;
+  } else if (!m_outputsStore.loadError().empty()) {
+    m_applyNotice = m_outputsStore.loadError();
+    m_applyNoticeError = true;
   }
   reloadKeybinds();
   requestRebuild();
@@ -1963,6 +1974,7 @@ void SettingsWindow::discardChanges() {
 
 void SettingsWindow::reloadManagedStore() {
   m_store.setPath(m_state.managedPath);
+  m_outputsStore.setPath(m_state.outputsPath);
   std::string error;
   if (!m_store.load(&error)) {
     m_storeError = error.empty() ? m_store.loadError() : error;
@@ -1972,7 +1984,15 @@ void SettingsWindow::reloadManagedStore() {
     return;
   }
   m_storeError.clear();
-  m_applyNotice = "Reloaded the managed settings file.";
+  if (!m_outputsStore.load(&error)) {
+    m_outputsStoreError = error.empty() ? m_outputsStore.loadError() : error;
+    m_applyNotice = m_outputsStoreError.empty() ? "Could not load the display overrides file." : m_outputsStoreError;
+    m_applyNoticeError = true;
+    requestRebuild();
+    return;
+  }
+  m_outputsStoreError.clear();
+  m_applyNotice = "Reloaded the managed settings files.";
   m_applyNoticeError = false;
 
   m_keybindModKey = effectiveModKey().value_or("Super");
@@ -1981,6 +2001,7 @@ void SettingsWindow::reloadManagedStore() {
   captureInputBaseline();
   captureLayoutBaseline();
   captureOutputLayoutBaseline();
+  refreshOutputLayout();
   reloadKeybinds();
   refreshWorkspaceRules();
   refreshWindowRules();
@@ -2017,9 +2038,9 @@ void SettingsWindow::reloadConfiguration() {
   app::installPalette(m_state);
   reloadManagedStore();
   // reloadManagedStore() reports its own error when the managed file fails.
-  if (m_store.loaded()) {
+  if (m_store.loaded() && m_outputsStore.loaded()) {
     m_applyNotice = m_state.umbrielFound
-        ? "Reloaded config.toml and the managed settings file from disk."
+        ? "Reloaded config.toml and the managed settings files from disk."
         : "Reloaded config.toml, but the umbriel command was not found.";
     m_applyNoticeError = false;
   }
@@ -2046,8 +2067,10 @@ void SettingsWindow::applyChanges() {
   if (!hasPendingChanges()) {
     return;
   }
-  if (m_store.dirty() && !m_store.loaded()) {
-    m_applyNotice = m_storeError.empty() ? "The managed settings file is not loaded." : m_storeError;
+  if ((m_store.dirty() && !m_store.loaded()) || (m_outputsStore.dirty() && !m_outputsStore.loaded())) {
+    m_applyNotice = m_store.dirty()
+        ? (m_storeError.empty() ? "The managed settings file is not loaded." : m_storeError)
+        : (m_outputsStoreError.empty() ? "The display overrides file is not loaded." : m_outputsStoreError);
     m_applyNoticeError = true;
     requestRebuild();
     return;
@@ -2090,9 +2113,21 @@ void SettingsWindow::applyChanges() {
     cursors::applyToStore(m_store, m_cursorDraft);
   }
 
+  std::vector<settings::ManagedFileContent> managedFiles;
   if (m_store.dirty()) {
-    const settings::ApplyResult validation =
-        settings::validateManagedSettings(m_state.configPath, m_state.managedPath, m_store.serialize());
+    managedFiles.push_back(settings::ManagedFileContent{
+        .path = m_state.managedPath,
+        .content = m_store.serialize(),
+    });
+  }
+  if (m_outputsStore.dirty()) {
+    managedFiles.push_back(settings::ManagedFileContent{
+        .path = m_state.outputsPath,
+        .content = m_outputsStore.serialize(),
+    });
+  }
+  if (!managedFiles.empty()) {
+    const settings::ApplyResult validation = settings::validateManagedFiles(m_state.configPath, managedFiles);
     if (!validation.ok) {
       m_applyNotice = validation.error;
       m_applyNoticeError = true;
@@ -2164,9 +2199,8 @@ void SettingsWindow::applyChanges() {
   bool storeReloadFailed = false;
   std::string publishError;
   std::string storeReloadError;
-  if (m_store.dirty()) {
-    const settings::ApplyResult result =
-        settings::publishManagedSettings(m_state.configPath, m_state.managedPath, m_store.serialize());
+  if (!managedFiles.empty()) {
+    const settings::ApplyResult result = settings::publishManagedFiles(m_state.configPath, managedFiles);
     published = result.managedWritten;
     includeChanged = result.includeChanged;
     reloadFailed = result.reloadFailed;
@@ -2193,11 +2227,16 @@ void SettingsWindow::applyChanges() {
     }
 
     m_store.markSaved();
+    m_outputsStore.markSaved();
     m_state = umbriel::query(m_state.configPath);
     m_store.setPath(m_state.managedPath);
+    m_outputsStore.setPath(m_state.outputsPath);
     if (!m_store.load(&m_storeError)) {
       storeReloadFailed = true;
       storeReloadError = m_storeError.empty() ? m_store.loadError() : m_storeError;
+    } else if (!m_outputsStore.load(&m_outputsStoreError)) {
+      storeReloadFailed = true;
+      storeReloadError = m_outputsStoreError.empty() ? m_outputsStore.loadError() : m_outputsStoreError;
     } else {
       m_keybindModKey = effectiveModKey().value_or("Super");
       reloadKeybinds();
@@ -2295,16 +2334,25 @@ void SettingsWindow::applyChanges() {
 }
 
 void SettingsWindow::addGeneralNotice(Flex& parent, float scale) {
-  if (m_applyNotice.empty() && m_store.loaded()) {
+  const bool storesLoaded = m_store.loaded() && m_outputsStore.loaded();
+  if (m_applyNotice.empty() && storesLoaded) {
     return;
   }
-  const std::string loadError =
-      !m_storeError.empty() ? m_storeError : m_store.loadError();
+  std::string loadError;
+  if (!m_storeError.empty()) {
+    loadError = m_storeError;
+  } else if (!m_store.loadError().empty()) {
+    loadError = m_store.loadError();
+  } else if (!m_outputsStoreError.empty()) {
+    loadError = m_outputsStoreError;
+  } else {
+    loadError = m_outputsStore.loadError();
+  }
   const std::string message = m_applyNotice.empty() ? loadError : m_applyNotice;
-  if (message.empty() && m_store.loaded()) {
+  if (message.empty() && storesLoaded) {
     return;
   }
-  const bool loadFailure = !m_store.loaded();
+  const bool loadFailure = !storesLoaded;
   const bool error = m_applyNoticeError || loadFailure;
   auto notice = ui::column({
       .align = FlexAlign::Stretch,
@@ -8748,18 +8796,18 @@ std::string SettingsWindow::outputPath(std::string_view output, std::string_view
 }
 
 bool SettingsWindow::outputOverridden(std::string_view output, std::string_view key) const {
-  return m_store.contains(outputPath(output, key));
+  return m_outputsStore.contains(outputPath(output, key));
 }
 
 bool SettingsWindow::outputBool(std::string_view output, std::string_view key, bool fallback) const {
-  if (const toml::node* node = m_store.get(outputPath(output, key)); node != nullptr) {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output, key)); node != nullptr) {
     return node->value<bool>().value_or(fallback);
   }
   return fallback;
 }
 
 double SettingsWindow::outputDouble(std::string_view output, std::string_view key, double fallback) const {
-  if (const toml::node* node = m_store.get(outputPath(output, key)); node != nullptr) {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output, key)); node != nullptr) {
     if (const auto value = node->value<double>(); value.has_value()) {
       return *value;
     }
@@ -8771,21 +8819,21 @@ double SettingsWindow::outputDouble(std::string_view output, std::string_view ke
 }
 
 std::optional<std::string> SettingsWindow::outputString(std::string_view output, std::string_view key) const {
-  if (const toml::node* node = m_store.get(outputPath(output, key)); node != nullptr) {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output, key)); node != nullptr) {
     return node->value<std::string>();
   }
   return std::nullopt;
 }
 
 std::optional<int> SettingsWindow::outputInt(std::string_view output, std::string_view key) const {
-  if (const toml::node* node = m_store.get(outputPath(output, key)); node != nullptr) {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output, key)); node != nullptr) {
     return node->value<int>();
   }
   return std::nullopt;
 }
 
 std::pair<int, int> SettingsWindow::outputPosition(const umbriel::Output& output) const {
-  if (const toml::node* node = m_store.get(outputPath(output.name, "position")); node != nullptr) {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output.name, "position")); node != nullptr) {
     if (const toml::array* array = node->as_array(); array != nullptr && array->size() >= 2) {
       const auto x = array->get(0)->value<int>();
       const auto y = array->get(1)->value<int>();
@@ -8798,14 +8846,14 @@ std::pair<int, int> SettingsWindow::outputPosition(const umbriel::Output& output
 }
 
 void SettingsWindow::setOutputBool(std::string_view output, std::string_view key, bool value) {
-  m_store.setBool(outputPath(output, key), value);
+  m_outputsStore.setBool(outputPath(output, key), value);
   m_applyNotice.clear();
   m_applyNoticeError = false;
   requestRebuild();
 }
 
 void SettingsWindow::setOutputDouble(std::string_view output, std::string_view key, double value) {
-  m_store.setDouble(outputPath(output, key), value);
+  m_outputsStore.setDouble(outputPath(output, key), value);
   m_applyNotice.clear();
   m_applyNoticeError = false;
   requestRebuild();
@@ -8813,9 +8861,9 @@ void SettingsWindow::setOutputDouble(std::string_view output, std::string_view k
 
 void SettingsWindow::setOutputString(std::string_view output, std::string_view key, std::string_view value) {
   if (value.empty()) {
-    (void)m_store.remove(outputPath(output, key));
+    (void)m_outputsStore.remove(outputPath(output, key));
   } else {
-    m_store.setString(outputPath(output, key), value);
+    m_outputsStore.setString(outputPath(output, key), value);
   }
   m_applyNotice.clear();
   m_applyNoticeError = false;
@@ -8823,14 +8871,14 @@ void SettingsWindow::setOutputString(std::string_view output, std::string_view k
 }
 
 void SettingsWindow::setOutputInt(std::string_view output, std::string_view key, int value) {
-  m_store.setInt(outputPath(output, key), value);
+  m_outputsStore.setInt(outputPath(output, key), value);
   m_applyNotice.clear();
   m_applyNoticeError = false;
   requestRebuild();
 }
 
 void SettingsWindow::setOutputPosition(std::string_view output, int x, int y) {
-  m_store.setIntArray(outputPath(output, "position"), {x, y});
+  m_outputsStore.setIntArray(outputPath(output, "position"), {x, y});
   m_applyNotice.clear();
   m_applyNoticeError = false;
   requestRebuild();
@@ -8855,7 +8903,7 @@ void SettingsWindow::resetOutput(std::string_view output) {
       "focus_at_startup",
   };
   for (const std::string_view key : kKeys) {
-    (void)m_store.remove(outputPath(output, key));
+    (void)m_outputsStore.remove(outputPath(output, key));
   }
   m_applyNotice.clear();
   m_applyNoticeError = false;
@@ -8863,7 +8911,7 @@ void SettingsWindow::resetOutput(std::string_view output) {
 }
 
 void SettingsWindow::resetDisplaysPage() {
-  if (const toml::table* outputs = m_store.getTable("output"); outputs != nullptr) {
+  if (const toml::table* outputs = m_outputsStore.getTable("output"); outputs != nullptr) {
     std::vector<std::string> names;
     names.reserve(outputs->size());
     for (const auto& [key, node] : *outputs) {
@@ -9146,13 +9194,13 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
 
   page->addChild(buildPageHero(
       "device-desktop", "Displays",
-      "Output configuration is written to the managed settings file as [output.<connector>] overrides. "
+      "Output configuration is written to the per-machine umbriel-outputs.toml as [output.<connector>] overrides. "
       "Enable, mode, position, workspace inventory and minimum, scale, rotation, VRR, and advanced display "
       "fields are available below.",
       scale
   ));
 
-  const toml::table* managedOutputs = m_store.getTable("output");
+  const toml::table* managedOutputs = m_outputsStore.getTable("output");
   const std::size_t managedOutputCount = managedOutputs != nullptr ? managedOutputs->size() : 0;
 
   Flex* summary = addSection(*page, "Summary", scale);
@@ -9199,7 +9247,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     Flex* integration = addSection(*page, "Apply", scale);
     addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
     integration->addChild(makeLabel(
-        "Apply writes staged output overrides to umbriel-settings.toml and reloads Umbriel. Reset Displays "
+        "Apply writes staged output overrides to umbriel-outputs.toml and reloads Umbriel. Reset Displays "
         "remains in Summary.",
         Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
@@ -9223,7 +9271,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     actions->addChild(ui::button({
         .text = "Apply",
         .fontSize = Style::fontSizeCaption * scale,
-        .enabled = hasPendingChanges() && m_store.loaded(),
+        .enabled = hasPendingChanges() && m_outputsStore.loaded(),
         .variant = ButtonVariant::Primary,
         .minHeight = Style::controlHeightSm * scale,
         .paddingV = Style::spaceXs * scale,
@@ -9488,7 +9536,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     addRow("Position", std::move(positionRow));
 
     // Workspaces. Named lists are schema-valid but left for file management.
-    const toml::node* workspacesNode = m_store.get(outputPath(output.name, "workspaces"));
+    const toml::node* workspacesNode = m_outputsStore.get(outputPath(output.name, "workspaces"));
     const toml::array* namedWorkspaces = workspacesNode != nullptr ? workspacesNode->as_array() : nullptr;
     const std::optional<int> fixedWorkspaceCount = outputInt(output.name, "workspaces");
 
@@ -9528,7 +9576,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .onChange = [this, name = output.name, fixedWorkspaceCount](std::size_t index) {
             if (index == 1) {
               // Fixed counts cannot coexist with min_workspaces.
-              (void)m_store.remove(outputPath(name, "min_workspaces"));
+              (void)m_outputsStore.remove(outputPath(name, "min_workspaces"));
               setOutputInt(name, "workspaces", fixedWorkspaceCount.value_or(1));
             } else {
               setOutputString(name, "workspaces", "dynamic");
@@ -9566,7 +9614,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .width = 170.0F * scale,
           .onValueCommitted = [this, name = output.name](int value) {
             if (value <= 1) {
-              (void)m_store.remove(outputPath(name, "min_workspaces"));
+              (void)m_outputsStore.remove(outputPath(name, "min_workspaces"));
               m_applyNotice.clear();
               m_applyNoticeError = false;
               requestRebuild();
@@ -9653,7 +9701,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .width = 260.0F * scale,
           .onChange = [this, name = output.name](std::size_t index) {
             if (index == 0) {
-              (void)m_store.remove(outputPath(name, "bit_depth"));
+              (void)m_outputsStore.remove(outputPath(name, "bit_depth"));
               requestRebuild();
             } else {
               setOutputInt(name, "bit_depth", index == 1 ? 8 : 10);

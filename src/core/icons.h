@@ -33,6 +33,7 @@ namespace icons {
     std::string section;
     std::string key;
     bool exists = false;
+    settings::FileEditFormat format = settings::FileEditFormat::Ini;
   };
 
   [[nodiscard]] EffectiveTheme effectiveTheme(const std::vector<icon_theme::Theme>& catalog);

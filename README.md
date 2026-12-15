@@ -2,6 +2,11 @@
 
 A standalone settings application for the [Umbriel](https://github.com/noctalia-dev/umbriel) Wayland compositor, built with the same C++ UI framework as Noctalia Settings.
 
+> This repository is an independent fork of [theblack-don/umbriel-settings](https://github.com/theblack-don/umbriel-settings).
+> Changes in this fork: display overrides are written to the per-machine
+> `umbriel-outputs.toml` instead of the shared `umbriel-settings.toml`, and
+> icon/cursor edits also update `xsettingsd/xsettingsd.conf` when present.
+
 > **Version 0.2.0.** General, Appearance, Input, Layout & Workspaces, Window Rules, Advanced, Hot Corners, Autostart, Keybinds, Displays, Icons, Cursors, and Default Apps are available. Window Rules supports schema-driven, snapshot-based detection. Icons write GTK/detected Qt/KDE/GSettings, Cursors write Umbriel `[input.cursor]` plus GTK/GSettings, and Default Apps write only `$XDG_CONFIG_HOME/mimeapps.list`.
 
 ## What is here
@@ -67,8 +72,9 @@ Tests run inside the development shell: configure with `meson setup build -Dtest
 
 The persistence model is intentionally narrow:
 
-- It writes `~/.config/umbriel/umbriel-settings.toml`.
-- It adds that file to `[include.optional].files` in `config.toml` as an optional include.
+- It writes shared overrides to `~/.config/umbriel/umbriel-settings.toml`.
+- It writes per-machine display overrides to `~/.config/umbriel/umbriel-outputs.toml`.
+- It adds both files to `[include.optional].files` in `config.toml` as optional includes.
 - It does not edit the rest of `config.toml`; the include editor preserves comments and unrelated keys.
 - Before writing, it validates a temporary candidate include with `umbriel config validate -c`.
 - On success it writes the managed file, adds the include if needed, and runs `umbriel msg config-reload`.
@@ -203,7 +209,7 @@ A bottom Apply/Discard footer mirrors the other long pages; the top filter actio
 - Set the workspace inventory (dynamic or a fixed count) and the minimum dynamic workspace count; named workspace lists stay file-managed
 - Advanced: HDR, bit depth, direct scanout, tearing, and focus at startup
 - A scaled arrangement viewport with draggable monitor rectangles; positions snap when edges align
-- Output sections are written as `[output.<connector>]` overrides
+- Output sections are written as `[output.<connector>]` overrides in `umbriel-outputs.toml`
 - Reset an individual output or all display overrides; Reset Displays stays in the Summary card
 - A bottom Apply/Discard footer matches the other long pages
 - Refresh re-reads the live output state
@@ -218,7 +224,7 @@ Live output-management preview is still later work; dragging updates the managed
 - Shows the effective theme and its source (GSettings, GTK 3, or GTK 4), plus the detected GTK, Qt 5ct/Qt 6ct, and KDE targets.
 - Theme rows include a four-icon preview, name, ID, and Current, Hidden, or Missing badges. Hidden themes stay out of the list unless they are current or selected.
 - **System default** stages removal of the GTK/Qt/KDE icon keys and a GSettings reset.
-- Selecting a theme stages `gtk-icon-theme-name` in `gtk-3.0/settings.ini` and `gtk-4.0/settings.ini`, `icon_theme` in detected Qt configs, `Theme` in `kdeglobals` when present, and the `org.gnome.desktop.interface icon-theme` GSettings key.
+- Selecting a theme stages `gtk-icon-theme-name` in `gtk-3.0/settings.ini` and `gtk-4.0/settings.ini`, `icon_theme` in detected Qt configs, `Theme` in `kdeglobals` when present, `Net/IconThemeName` in `xsettingsd/xsettingsd.conf` when present, and the `org.gnome.desktop.interface icon-theme` GSettings key.
 - Icon edits are preflighted and backed up; unsafe symlinks and read-only files are refused safely.
 - **Apply** validates any pending Umbriel TOML first, writes external icon targets, applies GSettings, and only then publishes TOML. An icons-only Apply does not reload Umbriel.
 
@@ -227,7 +233,7 @@ Live output-management preview is still later work; dragging updates the managed
 `umbriel-settings --page cursors` manages the live cursor theme and size.
 
 - Umbriel's live cursor is owned by `[input.cursor]` in the managed TOML. Changed theme/size keys are written sparsely and reloaded normally.
-- GTK3/GTK4 `settings.ini` receive `gtk-cursor-theme-name` and `gtk-cursor-theme-size`; GSettings receives `org.gnome.desktop.interface cursor-theme` and `cursor-size`.
+- GTK3/GTK4 `settings.ini` receive `gtk-cursor-theme-name` and `gtk-cursor-theme-size`; `xsettingsd/xsettingsd.conf` receives `Gtk/CursorThemeName` and `Gtk/CursorThemeSize` when present; GSettings receives `org.gnome.desktop.interface cursor-theme` and `cursor-size`.
 - Themes are discovered from the Xcursor search path by finding directories that contain `cursors/`. Duplicate IDs merge in search order, and `Inherits` drives fallback.
 - The list shows four previews (`left_ptr`, `xterm`, `hand2`, `watch`) plus name, exact ID, and Current, Staged, or Missing badges. A larger `left_ptr` preview uses the selected size (capped for layout).
 - Size is constrained to 1–512. **Reset Page** stages removal of the managed Umbriel keys, GTK keys, and GSettings values. **Discard** clears pending changes without writing.
