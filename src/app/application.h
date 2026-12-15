@@ -14,6 +14,8 @@
 #include <memory>
 #include <string>
 
+
+
 class SettingsWindow;
 
 class Application {
@@ -27,8 +29,13 @@ public:
   bool initialize(float uiScale, const std::filesystem::path& configPath, std::string initialPage = "overview");
   int run();
 
+  // Sends a close toggle to an already-running instance, if any.
+  [[nodiscard]] static bool forwardToggleToRunningInstance();
+
 private:
   bool connectWayland();
+  bool createToggleSocket();
+  void handleToggleSocket();
   void drainDeferred();
   [[nodiscard]] bool dispatchWaylandPending();
 
@@ -43,4 +50,8 @@ private:
   app::AssetPaths m_assets;
   float m_uiScale = 1.0F;
   bool m_running = false;
+  bool m_forwardedToggle = false;
+  bool m_ownsToggleSocket = false;
+  int m_toggleFd = -1;
+  std::string m_togglePath;
 };

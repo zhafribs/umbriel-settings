@@ -248,6 +248,10 @@ int main(int argc, char** argv) {
   codecs::installImageDecoder();
   installInputMatchers();
 
+  if (Application::forwardToggleToRunningInstance()) {
+    return 0;
+  }
+
   kLog.info("umbriel-settings {} starting", UMBRIEL_SETTINGS_VERSION);
 
   Application application;

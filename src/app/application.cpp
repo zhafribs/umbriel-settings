@@ -13,15 +13,63 @@
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <poll.h>
 #include <stdexcept>
+#include <string>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include <utility>
 #include <wayland-client-core.h>
 
 namespace {
   constexpr Logger kLog("app");
-}
+
+  std::string toggleSocketPath() {
+    const char* runtime = std::getenv("XDG_RUNTIME_DIR");
+    const std::filesystem::path directory = runtime != nullptr && runtime[0] != '\0'
+        ? std::filesystem::path(runtime)
+        : std::filesystem::path("/tmp");
+    return (directory / ("umbriel-settings-" + std::to_string(::getuid()) + ".sock")).string();
+  }
+
+  bool makeToggleAddress(const std::string& path, sockaddr_un& address) {
+    if (path.size() >= sizeof(address.sun_path)) {
+      return false;
+    }
+    std::memset(&address, 0, sizeof(address));
+    address.sun_family = AF_UNIX;
+    std::strncpy(address.sun_path, path.c_str(), sizeof(address.sun_path) - 1);
+    return true;
+  }
+
+  bool sendToggle(const std::string& path) {
+    sockaddr_un address{};
+    if (!makeToggleAddress(path, address)) {
+      return false;
+    }
+    const int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) {
+      return false;
+    }
+    const bool connected = ::connect(fd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0;
+    bool sent = false;
+    if (connected) {
+      static constexpr char kMessage[] = "close\n";
+      ssize_t result = 0;
+      do {
+        result = ::send(fd, kMessage, sizeof(kMessage) - 1, MSG_NOSIGNAL);
+      } while (result < 0 && errno == EINTR);
+      sent = result == static_cast<ssize_t>(sizeof(kMessage) - 1);
+    }
+    ::close(fd);
+    return sent;
+  }
+} // namespace
 
 Application::Application() = default;
 
@@ -30,6 +78,91 @@ Application::~Application() {
   // be destroyed while the connection still holds a pointer to it.
   m_wayland.setTextInputService(nullptr);
   m_window.reset();
+  if (m_toggleFd >= 0) {
+    ::close(m_toggleFd);
+    m_toggleFd = -1;
+  }
+  if (m_ownsToggleSocket) {
+    ::unlink(m_togglePath.c_str());
+    m_ownsToggleSocket = false;
+  }
+}
+
+bool Application::forwardToggleToRunningInstance() {
+  return sendToggle(toggleSocketPath());
+}
+
+bool Application::createToggleSocket() {
+  m_togglePath = toggleSocketPath();
+  sockaddr_un address{};
+  if (!makeToggleAddress(m_togglePath, address)) {
+    kLog.warn("toggle socket path is too long: {}", m_togglePath);
+    return true;
+  }
+
+  m_toggleFd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
+  if (m_toggleFd < 0) {
+    kLog.warn("could not create toggle socket: {}", std::strerror(errno));
+    return true;
+  }
+
+  if (::bind(m_toggleFd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0) {
+    int bindErrno = errno;
+    if (bindErrno == EADDRINUSE) {
+      if (forwardToggleToRunningInstance()) {
+        ::close(m_toggleFd);
+        m_toggleFd = -1;
+        m_forwardedToggle = true;
+        return true;
+      }
+      ::unlink(m_togglePath.c_str());
+      if (::bind(m_toggleFd, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) == 0) {
+        bindErrno = 0;
+      } else {
+        bindErrno = errno;
+      }
+    }
+    if (bindErrno != 0) {
+      ::close(m_toggleFd);
+      m_toggleFd = -1;
+      kLog.warn("could not bind toggle socket: {}", std::strerror(bindErrno));
+      return true;
+    }
+  }
+  ::chmod(m_togglePath.c_str(), 0600);
+  if (::listen(m_toggleFd, 4) != 0) {
+    kLog.warn("could not listen on toggle socket: {}", std::strerror(errno));
+    ::close(m_toggleFd);
+    m_toggleFd = -1;
+    ::unlink(m_togglePath.c_str());
+    return true;
+  }
+  m_ownsToggleSocket = true;
+  return true;
+}
+
+void Application::handleToggleSocket() {
+  while (true) {
+    const int client = ::accept4(m_toggleFd, nullptr, nullptr, SOCK_CLOEXEC | SOCK_NONBLOCK);
+    if (client < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      break;
+    }
+    char buffer[32];
+    ssize_t count = 0;
+    do {
+      count = ::read(client, buffer, sizeof(buffer));
+    } while (count < 0 && errno == EINTR);
+    ::close(client);
+    if (count > 0) {
+      if (m_window != nullptr) {
+        m_window->close();
+      }
+      return;
+    }
+  }
 }
 
 bool Application::connectWayland() {
@@ -47,6 +180,15 @@ bool Application::initialize(
   m_uiScale = std::max(0.5F, uiScale);
   m_assets = app::locateAssets();
   m_state = umbriel::query(configPath);
+
+  if (forwardToggleToRunningInstance()) {
+    m_forwardedToggle = true;
+    return true;
+  }
+  createToggleSocket();
+  if (m_forwardedToggle) {
+    return true;
+  }
 
   m_wayland.setPointerEventCallback([this](const PointerEvent& event) {
     if (m_window != nullptr) {
@@ -109,6 +251,9 @@ void Application::drainDeferred() {
 }
 
 int Application::run() {
+  if (m_forwardedToggle) {
+    return 0;
+  }
   if (!m_running || m_window == nullptr) {
     return 1;
   }
@@ -157,6 +302,11 @@ int Application::run() {
       fds.push_back({.fd = deferredFd, .events = POLLIN, .revents = 0});
     }
 
+    const std::size_t toggleIndex = fds.size();
+    if (m_toggleFd >= 0) {
+      fds.push_back({.fd = m_toggleFd, .events = POLLIN, .revents = 0});
+    }
+
     int timeout = TimerManager::instance().pollTimeoutMs();
     const int repeatTimeout = m_wayland.repeatPollTimeoutMs();
     if (repeatTimeout >= 0) {
@@ -203,8 +353,15 @@ int Application::run() {
       (void)retry;
     }
 
-    if (deferredFd >= 0 && (fds.back().revents & (POLLIN | POLLERR | POLLHUP)) != 0) {
+    if (deferredFd >= 0 && (fds[fds.size() - (m_toggleFd >= 0 ? 2 : 1)].revents & (POLLIN | POLLERR | POLLHUP)) != 0) {
       DeferredCall::drainWakeFd();
+    }
+
+    if (m_toggleFd >= 0 && (fds[toggleIndex].revents & (POLLIN | POLLERR | POLLHUP)) != 0) {
+      handleToggleSocket();
+    }
+    if (!m_running) {
+      break;
     }
 
     if (asyncCount > 0) {
