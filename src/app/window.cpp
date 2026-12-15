@@ -9420,6 +9420,37 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         .wrap = true,
         .gap = Style::spaceXs * scale,
     });
+    std::optional<std::string> autoMaxMode;
+    {
+      const auto [width, height] = modeDimensions(effectiveMode);
+      if (width > 0 && height > 0) {
+        const umbriel::OutputMode* best = nullptr;
+        for (const umbriel::OutputMode& candidate : output.modes) {
+          if (candidate.width != width || candidate.height != height || candidate.refreshMhz <= 0) {
+            continue;
+          }
+          if (best == nullptr || candidate.refreshMhz > best->refreshMhz) {
+            best = &candidate;
+          }
+        }
+        if (best != nullptr) {
+          autoMaxMode = umbriel::formatOutputMode(best->width, best->height, best->refreshMhz);
+        }
+      }
+    }
+    if (autoMaxMode.has_value()) {
+      modeRow->addChild(ui::button({
+          .text = "Auto max (" + *autoMaxMode + ")",
+          .fontSize = Style::fontSizeMini * scale,
+          .variant = effectiveMode == *autoMaxMode ? ButtonVariant::Primary : ButtonVariant::Secondary,
+          .tooltip = "Highest refresh rate at the current resolution",
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = [this, name = output.name, mode = *autoMaxMode]() { setOutputString(name, "mode", mode); },
+      }));
+    }
     for (const std::string& mode : modes) {
       modeRow->addChild(ui::button({
           .text = mode,

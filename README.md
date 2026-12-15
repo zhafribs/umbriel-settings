@@ -206,7 +206,7 @@ A bottom Apply/Discard footer mirrors the other long pages; the top filter actio
 `umbriel-settings --page displays` lists the outputs reported by `umbriel outputs --json`.
 
 - Enable/disable each output
-- Select an advertised mode
+- Select an advertised mode, or **Auto max** for the highest refresh at the current resolution
 - Set scale, transform, position, and VRR policy
 - Set the workspace inventory (dynamic or a fixed count) and the minimum dynamic workspace count; named workspace lists stay file-managed
 - Advanced: HDR, bit depth, direct scanout, tearing, and focus at startup
