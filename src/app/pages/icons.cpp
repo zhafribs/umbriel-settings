@@ -18,9 +18,8 @@ std::unique_ptr<Node> SettingsWindow::buildIconsPage(Renderer& renderer, float s
   ));
 
   Flex* pillRow = m_searchQuery.empty() ? addPillRow(header, scale) : nullptr;
-  auto& expanded = m_pageExpandedSections[Page::Icons];
+  auto& expanded = expandedSections(Page::Icons, "themes");
   const icons::EffectiveTheme effective = icons::effectiveTheme(m_iconThemes);
-  const std::vector<icons::Target> detectedTargets = icons::targets();
   const auto knownTheme = [this](std::string_view id) {
     return std::ranges::any_of(m_iconThemes, [id](const icon_theme::Theme& theme) { return theme.id == id; });
   };
@@ -30,43 +29,25 @@ std::unique_ptr<Node> SettingsWindow::buildIconsPage(Renderer& renderer, float s
         || StringUtils::containsInsensitive(name, query);
   };
 
-  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
-  addStatusRow(
-      *status, "Effective theme", effective.theme.empty() ? "System default" : effective.theme, scale
-  );
-  addStatusRow(*status, "Source", effective.source, scale);
-  addStatusRow(*status, "Themes found", std::to_string(m_iconThemes.size()), scale);
-  addStatusRow(*status, "Catalog", m_iconThemesLoaded ? "Loaded" : "Not scanned", scale);
   if (!m_iconsError.empty()) {
-    addStatusRow(*status, "Scan", m_iconsError, scale, true);
+    auto notice = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+        .padding = Style::spaceMd * scale,
+        .fill = colorSpecFromRole(ColorRole::ErrorContainer, 0.55F),
+        .radius = Style::scaledRadiusMd(scale),
+        .border = colorSpecFromRole(ColorRole::Error, 0.55F),
+        .borderWidth = Style::borderWidth,
+    });
+    notice->addChild(makeLabel(
+        "Icon theme scan failed", Style::fontSizeBody * scale,
+        colorSpecFromRole(ColorRole::OnErrorContainer), FontWeight::Bold
+    ));
+    notice->addChild(makeLabel(
+        m_iconsError, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnErrorContainer)
+    ));
+    page->addChild(std::move(notice));
   }
-  for (const icons::Target& target : detectedTargets) {
-    addStatusRow(
-        *status, target.label, target.path.string() + (target.exists ? "" : "  (will create)"), scale, true
-    );
-  }
-  status->addChild(makeLabel(
-      "Noctalia uses the GTK/GSettings icon theme. Qt and KDE files are updated only when their configuration "
-      "or platform integration is present.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto rescanRow = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  rescanRow->addChild(ui::spacer());
-  rescanRow->addChild(ui::button({
-      .text = "Rescan themes",
-      .fontSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { reloadIconThemes(); requestRebuild(); },
-  }));
-  status->addChild(std::move(rescanRow));
 
   Flex* themesSection = addPageSection(*page, pillRow, "Icon themes", "themes", expanded, scale, m_searchQuery.empty());
   themesSection->addChild(makeLabel(
@@ -309,54 +290,6 @@ std::unique_ptr<Node> SettingsWindow::buildIconsPage(Renderer& renderer, float s
     }));
     empty->addChild(std::move(actions));
   }
-
-  Flex* integration = addSection(*page, "Apply", scale);
-  addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-  integration->addChild(makeLabel(
-      "Reset Page stages removal of every managed icon key and a GSettings reset. Apply writes only the files "
-      "that are detected or configured for this session.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto actions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  actions->addChild(ui::button({
-      .text = "Reset Page",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = true,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { resetIconsPage(); },
-  }));
-  actions->addChild(ui::spacer());
-  actions->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  actions->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
-  integration->addChild(std::move(actions));
 
   (void)renderer;
   return page;

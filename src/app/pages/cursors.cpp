@@ -18,7 +18,7 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
   ));
 
   Flex* pillRow = m_searchQuery.empty() ? addPillRow(header, scale) : nullptr;
-  auto& expanded = m_pageExpandedSections[Page::Cursors];
+  auto& expanded = expandedSections(Page::Cursors, "themes");
   settings::Store savedCursorStore;
   bool savedCursorLoaded = false;
   if (!m_store.path().empty()) {
@@ -28,8 +28,6 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
   const cursors::Effective effective = cursors::effective(
       m_store, m_state, savedCursorLoaded ? &savedCursorStore : nullptr
   );
-  const std::vector<cursors::Target> detectedTargets = cursors::targets();
-  const bool gsettingsAvailable = gsettings::available("org.gnome.desktop.interface", "cursor-theme");
   const std::string query = m_searchQuery;
   const auto knownTheme = [this](std::string_view id) {
     return std::ranges::any_of(m_cursorThemes, [id](const cursor_theme::Theme& theme) { return theme.id == id; });
@@ -40,12 +38,6 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
   };
   const bool systemDefaultSelected = m_cursorDraft.resetAll || m_cursorDraft.resetTheme
       || (m_cursorDraft.theme.empty() && m_cursorDraft.loadedTheme.empty());
-  const auto systemDefaultLabel = [&]() {
-    return m_cursorDraft.resetAll || m_cursorDraft.resetTheme || m_cursorDraft.theme.empty()
-        ? std::string("System default")
-        : m_cursorDraft.theme;
-  };
-
   const auto makePreview = [&](std::string_view themeId, std::string_view name, float box,
                                int preferred) -> std::unique_ptr<Node> {
     const std::optional<std::filesystem::path> path = cursor_theme::findCursor(m_cursorThemes, themeId, name);
@@ -72,47 +64,6 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
     });
   };
 
-  const bool managedCursor = m_store.contains("input.cursor.theme")
-      || m_store.contains("input.cursor.size");
-  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
-  addStatusRow(*status, "Selected theme", systemDefaultLabel(), scale);
-  addStatusRow(
-      *status, "Live theme", effective.liveTheme.empty() ? "System default" : effective.liveTheme, scale
-  );
-  addStatusRow(*status, "Live theme source", effective.liveThemeSource, scale);
-  addStatusRow(*status, "Selected size", std::to_string(m_cursorDraft.size) + " px", scale);
-  addStatusRow(
-      *status, "Live size", std::to_string(effective.liveSize) + " px  ·  " + effective.liveSizeSource,
-      scale, true
-  );
-  addStatusRow(
-      *status, "Managed override", managedCursor ? "Yes" : "No", scale
-  );
-  if (m_cursorDraft.size != m_cursorDraft.loadedSize) {
-    addStatusRow(*status, "Size edit", "Staged", scale);
-  }
-  if (effective.themeShadowed) {
-    addStatusRow(*status, "Theme override", "Not active — saved but the live value comes from elsewhere", scale, true);
-  }
-  if (effective.sizeShadowed) {
-    addStatusRow(*status, "Size override", "Not active — saved but the live value comes from elsewhere", scale, true);
-  }
-  addStatusRow(*status, "Themes found", std::to_string(m_cursorThemes.size()), scale);
-  addStatusRow(*status, "GSettings", gsettingsAvailable ? "Available" : "Unavailable", scale);
-  addStatusRow(*status, "Catalog", m_cursorThemesLoaded ? "Loaded" : "Not scanned", scale);
-  if (!m_cursorError.empty()) {
-    addStatusRow(*status, "Scan", m_cursorError, scale, true);
-  }
-  for (const cursors::Target& target : detectedTargets) {
-    addStatusRow(
-        *status, target.label, target.path.string() + (target.exists ? "" : "  (will create)"), scale, true
-    );
-  }
-  status->addChild(makeLabel(
-      "Umbriel exports XCURSOR_THEME and XCURSOR_SIZE at startup. Already-running Qt/X11/libXcursor "
-      "applications may keep the old environment until Umbriel restarts.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
   if (effective.themeShadowed || effective.sizeShadowed) {
     auto warning = ui::column({
         .align = FlexAlign::Stretch,
@@ -132,29 +83,27 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
         "file to change the live cursor; the managed Umbriel values remain stored here.",
         Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnErrorContainer)
     ));
-    status->addChild(std::move(warning));
+    page->addChild(std::move(warning));
   }
-  auto rescanRow = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  rescanRow->addChild(ui::spacer());
-  rescanRow->addChild(ui::button({
-      .text = "Refresh",
-      .fontSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() {
-        refreshEnvironment();
-        reloadCursorThemes();
-        requestRebuild();
-      },
-  }));
-  status->addChild(std::move(rescanRow));
+  if (!m_cursorError.empty()) {
+    auto notice = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+        .padding = Style::spaceMd * scale,
+        .fill = colorSpecFromRole(ColorRole::ErrorContainer, 0.55F),
+        .radius = Style::scaledRadiusMd(scale),
+        .border = colorSpecFromRole(ColorRole::Error, 0.55F),
+        .borderWidth = Style::borderWidth,
+    });
+    notice->addChild(makeLabel(
+        "Cursor theme scan failed", Style::fontSizeBody * scale,
+        colorSpecFromRole(ColorRole::OnErrorContainer), FontWeight::Bold
+    ));
+    notice->addChild(makeLabel(
+        m_cursorError, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnErrorContainer)
+    ));
+    page->addChild(std::move(notice));
+  }
 
   Flex* themesSection = addPageSection(*page, pillRow, "Cursor themes", "themes", expanded, scale, m_searchQuery.empty());
   themesSection->addChild(makeLabel(
@@ -424,54 +373,6 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
       "Large preview uses the selected size, with a minimum of 32 px and a maximum of 256 px for layout.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
-
-  Flex* integration = addSection(*page, "Apply", scale);
-  addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-  integration->addChild(makeLabel(
-      "Reset Page stages removal of the managed Umbriel cursor keys, GTK keys, and GSettings values. Apply "
-      "publishes Umbriel TOML when changed and updates GTK/GSettings externally.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto actions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  actions->addChild(ui::button({
-      .text = "Reset Page",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = true,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { resetCursorsPage(); },
-  }));
-  actions->addChild(ui::spacer());
-  actions->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  actions->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
-  integration->addChild(std::move(actions));
 
   (void)renderer;
   return page;

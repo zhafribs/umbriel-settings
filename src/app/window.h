@@ -40,6 +40,7 @@ class Input;
 class Node;
 class RenderContext;
 class Renderer;
+class SelectDropdownPopup;
 class ShortcutsInhibit;
 class ToplevelSurface;
 class WaylandConnection;
@@ -142,6 +143,11 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildAdvancedPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildSearchResults(float scale);
   [[nodiscard]] bool pageMatchesSearch(const PageInfo& info) const;
+  [[nodiscard]] bool pageSupportsOverriddenFilter() const;
+  [[nodiscard]] bool pageSupportsReset() const;
+  [[nodiscard]] std::string resetPageLabel() const;
+  void resetCurrentPage();
+  std::unordered_set<std::string>& expandedSections(Page page, std::string_view firstKey);
   void selectPage(Page page, bool clearSearch);
   [[nodiscard]] std::size_t selectedTabIndex(
       Page page, const std::vector<std::string>& ids
@@ -231,6 +237,7 @@ private:
   float m_uiScale = 1.0F;
 
   std::unique_ptr<ToplevelSurface> m_surface;
+  std::unique_ptr<SelectDropdownPopup> m_selectPopup;
   std::unique_ptr<Node> m_sceneRoot;
   InputDispatcher m_inputDispatcher;
   AnimationManager m_animations;
@@ -327,11 +334,14 @@ private:
   Page m_activePage = Page::Overview;
   std::unordered_map<Page, std::string> m_pageTabs;
   std::unordered_map<Page, std::unordered_set<std::string>> m_pageExpandedSections;
+  std::unordered_set<Page> m_seededExpandedPages;
   std::string m_searchQuery;
   std::size_t m_searchCaret = 0;
   bool m_restoreSearchCaret = false;
   bool m_showAdvanced = false;
-  bool m_keybindManagedOnly = false;
+  bool m_showOverriddenOnly = false;
+  bool m_pendingResetPage = false;
+  bool m_advancedExpandedSeeded = false;
   std::string m_selectedOutput;
   bool m_pointerInside = false;
   bool m_rebuildRequested = false;

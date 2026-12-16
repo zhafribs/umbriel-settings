@@ -1,4 +1,5 @@
 #include "app/window_internal.h"
+#include "ui/controls/select_dropdown_popup.h"
 
 using namespace settings_ui;
 
@@ -292,6 +293,9 @@ bool SettingsWindow::initialize(
     return false;
   }
 
+  m_selectPopup = std::make_unique<SelectDropdownPopup>(*m_wayland, *m_renderContext);
+  m_selectPopup->setParent(m_surface->xdgSurface(), m_surface->wlSurface(), output);
+
   m_inputDispatcher.setCursorShapeCallback([this](std::uint32_t serial, std::uint32_t shape) {
     if (m_wayland != nullptr) {
       m_wayland->setCursorShape(serial, shape);
@@ -318,7 +322,14 @@ wl_surface* SettingsWindow::wlSurface() const noexcept {
 }
 
 bool SettingsWindow::ownsKeyboardSurface(wl_surface* surface) const noexcept {
-  return m_surface != nullptr && surface != nullptr && surface == m_surface->wlSurface();
+  if (m_surface == nullptr || surface == nullptr) {
+    return false;
+  }
+  if (surface == m_surface->wlSurface()) {
+    return true;
+  }
+  return m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()
+      && surface == m_selectPopup->wlSurface();
 }
 
 void SettingsWindow::destroyWindow() {
@@ -331,7 +342,11 @@ void SettingsWindow::destroyWindow() {
   if (m_surface != nullptr) {
     m_surface->setSceneRoot(nullptr);
   }
+  if (m_selectPopup != nullptr) {
+    m_selectPopup->closeSelectDropdown();
+  }
   m_sceneRoot.reset();
+  m_selectPopup.reset();
   m_surface.reset();
   m_background = nullptr;
   m_mainContainer = nullptr;
@@ -403,6 +418,9 @@ void SettingsWindow::buildScene(float width, float height) {
   if (m_surface != nullptr) {
     m_surface->setSceneRoot(nullptr);
   }
+  if (m_selectPopup != nullptr) {
+    m_selectPopup->closeSelectDropdown();
+  }
   m_sceneRoot.reset();
   m_background = nullptr;
   m_mainContainer = nullptr;
@@ -413,6 +431,9 @@ void SettingsWindow::buildScene(float width, float height) {
   Renderer& renderer = m_surface->renderTarget().renderer();
 
   m_sceneRoot = ui::node({.width = width, .height = height});
+  if (m_selectPopup != nullptr) {
+    m_sceneRoot->setPopupContext(m_selectPopup.get());
+  }
   m_sceneRoot->setAnimationManager(&m_animations);
   m_sceneRoot->setSize(width, height);
 
@@ -912,6 +933,7 @@ void SettingsWindow::resetAutostartPage() {
 }
 
 void SettingsWindow::discardChanges() {
+  m_pendingResetPage = false;
   m_store.discard();
   m_outputsStore.discard();
   m_icons.discard();
@@ -944,6 +966,7 @@ void SettingsWindow::discardChanges() {
 }
 
 void SettingsWindow::reloadManagedStore() {
+  m_pendingResetPage = false;
   m_store.setPath(m_state.managedPath);
   m_outputsStore.setPath(m_state.outputsPath);
   std::string error;
@@ -986,6 +1009,7 @@ void SettingsWindow::reloadManagedStore() {
 }
 
 void SettingsWindow::reloadConfiguration() {
+  m_pendingResetPage = false;
   if (m_windowRuleDraft.has_value()) {
     m_applyNotice = "Save or cancel the window rule editor before reloading the configuration.";
     m_applyNoticeError = false;
@@ -1023,6 +1047,7 @@ void SettingsWindow::reloadConfiguration() {
 }
 
 void SettingsWindow::applyChanges() {
+  m_pendingResetPage = false;
   if (m_windowRuleDraft.has_value()) {
     m_applyNotice = "Save or cancel the window rule editor before applying.";
     m_applyNoticeError = true;
@@ -1480,6 +1505,15 @@ bool SettingsWindow::onPointerEvent(const PointerEvent& event) {
   if (m_surface == nullptr) {
     return false;
   }
+  if (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()) {
+    if (m_selectPopup->onPointerEvent(event)) {
+      return true;
+    }
+    if (event.type == PointerEvent::Type::Button && event.pressed) {
+      m_selectPopup->closeSelectDropdown();
+      return true;
+    }
+  }
 
   const wl_surface* const surface = m_surface->wlSurface();
   const bool onThis = event.surface != nullptr && event.surface == surface;
@@ -1528,6 +1562,10 @@ bool SettingsWindow::onPointerEvent(const PointerEvent& event) {
 
 void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
   if (m_surface == nullptr) {
+    return;
+  }
+  if (m_selectPopup != nullptr && m_selectPopup->isSelectDropdownOpen()) {
+    m_selectPopup->onKeyboardEvent(event);
     return;
   }
   if (m_keybindRecordingCount == 0 && event.pressed && !event.preedit && event.sym == XKB_KEY_Escape) {

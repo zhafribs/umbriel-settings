@@ -18,10 +18,10 @@ std::unique_ptr<Node> SettingsWindow::buildHeader(float scale) {
       .flexGrow = 1.0F,
   }));
   header->addChild(ui::button({
-      .glyph = "more-vertical",
+      .glyph = "refresh",
       .glyphSize = Style::fontSizeBody * scale,
       .variant = ButtonVariant::Ghost,
-      .tooltip = "Reload config.toml and the managed settings from disk (Ctrl+R)",
+      .tooltip = "Reload configuration and managed settings (Ctrl+R)",
       .minWidth = Style::controlHeightSm * scale,
       .minHeight = Style::controlHeightSm * scale,
       .padding = Style::spaceXs * scale,
@@ -34,6 +34,7 @@ std::unique_ptr<Node> SettingsWindow::buildHeader(float scale) {
       .glyph = "close",
       .glyphSize = Style::fontSizeBody * scale,
       .variant = ButtonVariant::Default,
+      .tooltip = "Close (Esc)",
       .minWidth = Style::controlHeightSm * scale,
       .minHeight = Style::controlHeightSm * scale,
       .padding = Style::spaceXs * scale,
@@ -51,7 +52,7 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
   auto filters = ui::row({
       .align = FlexAlign::Center,
       .justify = FlexJustify::Start,
-      .gap = Style::spaceMd * scale,
+      .gap = Style::spaceSm * scale,
       .fillWidth = true,
   });
 
@@ -74,7 +75,7 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
       .controlHeight = Style::controlHeight * scale,
       .horizontalPadding = Style::spaceSm * scale,
       .clearButtonEnabled = true,
-      .width = 320.0F * scale,
+      .width = 300.0F * scale,
       .height = Style::controlHeight * scale,
       .onChange =
           [this](const std::string& value) {
@@ -88,6 +89,7 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
               m_searchCaret = std::min({caret, m_searchInput->value().size(), value.size()});
             }
             m_searchQuery = value;
+            m_pendingResetPage = false;
             m_focusSearchOnRebuild = true;
             m_surface->requestLayout();
             requestRebuild();
@@ -106,48 +108,80 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
         .onChange =
             [this](bool value) {
               m_showAdvanced = value;
+              m_pendingResetPage = false;
               requestRebuild();
             },
     }));
   }
 
-  if (m_activePage == Page::Keybinds) {
+  if (pageSupportsOverriddenFilter()) {
     filters->addChild(makeLabel(
-        "Managed only", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+        "Overridden", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
     filters->addChild(ui::toggle({
-        .checked = m_keybindManagedOnly,
+        .checked = m_showOverriddenOnly,
         .scale = scale,
         .onChange =
             [this](bool value) {
-              m_keybindManagedOnly = value;
+              m_showOverriddenOnly = value;
+              m_pendingResetPage = false;
+              m_contentScrollState.offset = 0.0F;
               requestRebuild();
             },
     }));
   }
 
-  filters->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  filters->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
+  if (pageSupportsReset() && m_store.loaded()) {
+    const bool confirming = m_pendingResetPage;
+    const std::string label = confirming ? std::string("Confirm Reset") : resetPageLabel();
+    filters->addChild(ui::button({
+        .text = label,
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = confirming ? ButtonVariant::Destructive : ButtonVariant::Ghost,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .styleRadius = Style::radiusMd,
+        .styleRadiusScale = scale,
+        .onClick =
+            [this, confirming]() {
+              if (!confirming) {
+                m_pendingResetPage = true;
+                requestRebuild();
+                return;
+              }
+              m_pendingResetPage = false;
+              resetCurrentPage();
+            },
+    }));
+  }
+
+  if (hasPendingChanges()) {
+    filters->addChild(ui::button({
+        .text = "Discard",
+        .fontSize = Style::fontSizeCaption * scale,
+        .enabled = hasPendingChanges(),
+        .variant = ButtonVariant::Ghost,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .styleRadius = Style::radiusMd,
+        .styleRadiusScale = scale,
+        .onClick = [this]() { discardChanges(); },
+    }));
+    filters->addChild(ui::button({
+        .text = "Apply",
+        .fontSize = Style::fontSizeCaption * scale,
+        .enabled = hasPendingChanges() && m_store.loaded(),
+        .variant = ButtonVariant::Primary,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .styleRadius = Style::radiusMd,
+        .styleRadiusScale = scale,
+        .onClick = [this]() { applyChanges(); },
+    }));
+  }
 
   return filters;
 }
@@ -229,6 +263,95 @@ bool SettingsWindow::pageMatchesSearch(const PageInfo& info) const {
 }
 
 
+bool SettingsWindow::pageSupportsOverriddenFilter() const {
+  switch (m_activePage) {
+  case Page::General:
+  case Page::Appearance:
+  case Page::Input:
+  case Page::Layout:
+  case Page::HotCorners:
+  case Page::Keybinds:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool SettingsWindow::pageSupportsReset() const {
+  switch (m_activePage) {
+  case Page::General:
+  case Page::Appearance:
+  case Page::Displays:
+  case Page::Input:
+  case Page::Layout:
+  case Page::WindowRules:
+  case Page::HotCorners:
+  case Page::Autostart:
+  case Page::Icons:
+  case Page::Cursors:
+  case Page::DefaultApps:
+    return true;
+  default:
+    return false;
+  }
+}
+
+std::string SettingsWindow::resetPageLabel() const {
+  if (m_activePage == Page::Displays) {
+    return "Reset Displays";
+  }
+  return "Reset Page";
+}
+
+void SettingsWindow::resetCurrentPage() {
+  switch (m_activePage) {
+  case Page::General:
+    resetGeneralPage();
+    break;
+  case Page::Appearance:
+    resetAppearancePage();
+    break;
+  case Page::Displays:
+    resetDisplaysPage();
+    break;
+  case Page::Input:
+    resetInputPage();
+    break;
+  case Page::Layout:
+    resetLayoutPage();
+    break;
+  case Page::WindowRules:
+    resetWindowRules();
+    break;
+  case Page::HotCorners:
+    resetHotCornersPage();
+    break;
+  case Page::Autostart:
+    resetAutostartPage();
+    break;
+  case Page::Icons:
+    resetIconsPage();
+    break;
+  case Page::Cursors:
+    resetCursorsPage();
+    break;
+  case Page::DefaultApps:
+    resetDefaultAppsPage();
+    break;
+  default:
+    break;
+  }
+}
+
+std::unordered_set<std::string>& SettingsWindow::expandedSections(Page page, std::string_view firstKey) {
+  auto [it, inserted] = m_pageExpandedSections.try_emplace(page);
+  if (inserted && !firstKey.empty()) {
+    it->second.insert(std::string(firstKey));
+  }
+  return it->second;
+}
+
+
 std::size_t SettingsWindow::selectedTabIndex(
     Page page, const std::vector<std::string>& ids
 ) const {
@@ -259,6 +382,7 @@ void SettingsWindow::selectPage(Page page, bool clearSearch) {
   }
   m_activePage = page;
   m_restoreSearchCaret = false;
+  m_pendingResetPage = false;
   if (clearSearch) {
     m_searchQuery.clear();
   }

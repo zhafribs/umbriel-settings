@@ -11,7 +11,7 @@
 - The focused rule editor covers layout mode, gap, struts, scrolling extent, master position and width, dwindle preserve-split, and fullscreen exit behavior. Other fields already present in a managed rule are preserved untouched.
 - Workspace inventory is managed on the Displays page.
 - Search filters rows and sections by label, path, or description, and rule cards by selector or layout summary.
-- **Reset Page** removes `layout.*`, `workspaces.*`, `overview.*`, per-output layout overrides, and managed `[[workspace]]` rules. It keeps workspace inventory, inherited rules, and other output keys.
+- **Reset Page** (in the filter row, with confirmation) removes `layout.*`, `workspaces.*`, `overview.*`, per-output layout overrides, and managed `[[workspace]]` rules. It keeps workspace inventory, inherited rules, and other output keys.
 - **Apply** uses the normal validated publish/reload flow and refreshes the layout/output snapshots, saved baselines, runtime workspace list, and workspace rules afterward.
 
 [All pages](README.md)

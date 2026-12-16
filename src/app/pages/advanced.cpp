@@ -52,8 +52,6 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
       section.leaves.push_back(&option);
     }
   }
-  const schema_meta::SchemaCounts counts = schema_meta::schemaCounts(m_schema);
-
   const auto modified = [this](std::string_view path) {
     return m_store.contains(path) || m_advancedBaseline.contains(std::string(path));
   };
@@ -69,14 +67,11 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
   };
 
   std::vector<SectionView> views;
-  std::size_t matchingRowCount = 0;
-  std::size_t managedCount = 0;
   for (const AdvancedSection& section : sections) {
     SectionView view{.section = &section};
     for (const schema::Option* option : section.leaves) {
       if (m_store.contains(option->path)) {
         ++view.managed;
-        ++managedCount;
       }
       if (m_advancedModifiedOnly && !modified(option->path)) {
         continue;
@@ -119,51 +114,8 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
     if (!view.visible) {
       continue;
     }
-    view.expanded = m_advancedExpanded.contains(section.name) || searchActive || m_advancedModifiedOnly;
-    matchingRowCount += view.candidates.size();
     views.push_back(std::move(view));
   }
-
-  const std::string schemaLabel = m_schemaError.empty()
-      ? (m_schema.version.empty() ? std::string("Loaded") : m_schema.version
-            + (m_schema.revision.empty() ? std::string{} : " · " + m_schema.revision))
-      : std::string("Unavailable");
-  Node* statusCard = nullptr;
-  Flex* status = addSection(*page, "Status", scale, &statusCard);
-  addStatusRow(*status, "Schema", schemaLabel, scale, true);
-  addStatusRow(*status, "Schema options", std::to_string(counts.totalOptions), scale);
-  addStatusRow(*status, "Editable leaves", std::to_string(counts.editableLeaves), scale);
-  addStatusRow(*status, "Read-only leaves", std::to_string(counts.readOnlyLeaves), scale);
-  addStatusRow(*status, "File-managed paths", std::to_string(counts.fileManagedPaths), scale);
-  addStatusRow(*status, "Sections", std::to_string(counts.sections), scale);
-  addStatusRow(*status, "Matching rows", std::to_string(matchingRowCount), scale);
-  addStatusRow(*status, "Managed", std::to_string(managedCount), scale);
-  auto statusActions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  statusActions->addChild(ui::spacer());
-  statusActions->addChild(ui::button({
-      .text = "Refresh",
-      .fontSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() {
-        clearAdvancedCaches();
-        loadSchema();
-        requestRebuild();
-      },
-  }));
-  status->addChild(std::move(statusActions));
-  status->addChild(makeLabel(
-      "Dedicated-page keys are hidden by default. Use the filter row to show them or to review modified "
-      "values only.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
 
   auto advancedFilters = ui::row({
       .align = FlexAlign::Center,
@@ -214,14 +166,10 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
   const std::size_t advancedPillIndex = selectedTabIndex(Page::Advanced, advancedPillIds);
   const std::string advancedTab = advancedPillIds[advancedPillIndex];
   const bool advancedTabFilter = !searchActive && advancedTab != "all";
-  Flex* navRow = nullptr;
   if (!searchActive) {
-    auto row = buildPillRow(advancedTabs, advancedTab, scale, [this](std::string id) {
+    header.addChild(buildPillRow(advancedTabs, advancedTab, scale, [this](std::string id) {
       selectTab(Page::Advanced, std::move(id));
-    });
-    navRow = row.get();
-    header.addChild(std::move(row));
-    addJumpPill(navRow, "Status", statusCard, scale);
+    }));
   }
 
   if (!m_schemaError.empty()) {
@@ -308,17 +256,6 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
     clearNotice();
     requestRebuild();
   };
-  const auto formatNumber = [](double value) {
-    std::string text = std::format("{:.3F}", value);
-    while (!text.empty() && text.back() == '0') {
-      text.pop_back();
-    }
-    if (!text.empty() && text.back() == '.') {
-      text.pop_back();
-    }
-    return text;
-  };
-
   const std::unordered_map<std::string, nlohmann::json> emptyEffective;
   const auto addAdvancedRow = [&](Flex& body, const schema::Option& option,
                                   const std::unordered_map<std::string, nlohmann::json>& effective,
@@ -329,120 +266,34 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
     );
     const std::optional<std::string> reason = schema_meta::readOnlyReason(option.path, option.kind);
     const bool canReset = m_store.contains(option.path);
-
-    auto row = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceXs * scale,
-        .paddingV = Style::spaceSm * scale,
-        .fillWidth = true,
-    });
-    auto titleRow = ui::row({
-        .align = FlexAlign::Center,
-        .wrap = true,
-        .gap = Style::spaceXs * scale,
-        .fillWidth = true,
-    });
-    titleRow->addChild(makeLabel(
-        meta.label.empty() ? option.path : meta.label, Style::fontSizeBody * scale,
-        colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
-    ));
-    addOriginBadges(*titleRow, resolution, scale);
-    titleRow->addChild(ui::spacer());
-    if (canReset) {
-      titleRow->addChild(ui::button({
-          .text = "Reset",
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = ButtonVariant::Ghost,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, clearNotice, path = option.path]() {
-                (void)m_store.remove(path);
-                clearNotice();
-                requestRebuild();
-              },
-      }));
-    }
-
-    const bool inlineBool = !reason.has_value() && isInlineBoolOption(option);
-    std::unique_ptr<Node> control;
-    if (!reason.has_value()) {
-      schema_form::Context context{
-          .option = option,
-          .value = resolution.hasValue ? &resolution.value : nullptr,
-          .hasValue = resolution.hasValue,
-          .managed = m_store.contains(option.path),
-          .enabled = effectiveOk && m_store.loaded(),
-          .scale = scale,
-          .unit = meta.unit,
-          .defaultLabel = "Default",
-          .stage = [stageValue, path = option.path](const nlohmann::json& value) {
-            stageValue(path, value);
-          },
-          .clear =
-              [this, clearNotice, path = option.path]() {
-                (void)m_store.remove(path);
-                clearNotice();
-                requestRebuild();
-              },
-      };
-      control = schema_form::buildControl(context);
-      if (inlineBool) {
-        titleRow->addChild(std::move(control));
-      }
-    }
-    row->addChild(std::move(titleRow));
-
-    std::string caption = option.path + "  ·  " + std::string(schema::kindName(option.kind));
-    if (option.min.has_value() && option.max.has_value()) {
-      caption += "  ·  range " + formatNumber(*option.min) + ".." + formatNumber(*option.max);
-    }
-    if (option.hasDefault) {
-      caption += "  ·  default " + option.defaultValue.dump();
-    }
-    if (!option.format.empty()) {
-      caption += "  ·  format " + option.format;
-    }
-    row->addChild(makeLabel(
-        caption, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    if (!meta.description.empty()) {
-      row->addChild(makeLabel(
-          meta.description, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-      ));
-    }
-
-    if (reason.has_value()) {
-      row->addChild(makeLabel(
-          formatResolution(resolution, effectiveOk, meta.unit), Style::fontSizeBody * scale,
-          colorSpecFromRole(ColorRole::OnSurface)
-      ));
-      row->addChild(makeLabel(
-          *reason, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-      ));
-    } else {
-      if (!inlineBool) {
-        control->setFlexGrow(1.0F);
-        auto controlRow = ui::row({
-            .align = FlexAlign::Center,
-            .gap = Style::spaceSm * scale,
-            .fillWidth = true,
-        });
-        controlRow->addChild(std::move(control));
-        row->addChild(std::move(controlRow));
-      }
-      if (!effectiveOk) {
-        row->addChild(makeLabel(
-            "Effective values unavailable; editing is disabled.", Style::fontSizeMini * scale,
-            colorSpecFromRole(ColorRole::OnSurfaceVariant)
-        ));
-      }
-    }
-
-    body.addChild(std::move(row));
-    body.addChild(ui::separator({}));
+    OptionRowSpec spec{
+        .option = option,
+        .meta = meta,
+        .resolution = resolution,
+        .controlsEnabled = effectiveOk && m_store.loaded(),
+        .managed = m_store.contains(option.path),
+        .canReset = canReset,
+        .advancedDetails = true,
+        .defaultLabel = "Default",
+        .extraHint = effectiveOk ? std::string{} : std::string("Effective values unavailable; editing is disabled."),
+        .readOnlyValue = reason.has_value() ? formatResolution(resolution, effectiveOk, meta.unit) : std::string{},
+        .readOnlyReason = reason,
+        .stage = [stageValue, path = option.path](const nlohmann::json& value) { stageValue(path, value); },
+        .clear =
+            [this, clearNotice, path = option.path]() {
+              (void)m_store.remove(path);
+              clearNotice();
+              requestRebuild();
+            },
+        .reset =
+            [this, clearNotice, path = option.path]() {
+              (void)m_store.remove(path);
+              clearNotice();
+              requestRebuild();
+            },
+        .scale = scale,
+    };
+    addOptionRow(body, std::move(spec));
   };
 
   std::vector<const SectionView*> tabViews;
@@ -454,9 +305,17 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
     tabViews.push_back(&view);
   }
 
+  if (!m_advancedExpandedSeeded && !searchActive && !m_advancedModifiedOnly) {
+    m_advancedExpandedSeeded = true;
+    if (!tabViews.empty()) {
+      m_advancedExpanded.insert(tabViews.front()->section->name);
+    }
+  }
+
   for (const SectionView* viewPtr : tabViews) {
     const SectionView& view = *viewPtr;
     const AdvancedSection& section = *view.section;
+    const bool expanded = m_advancedExpanded.contains(section.name) || searchActive || m_advancedModifiedOnly;
 
     auto card = ui::column({
         .align = FlexAlign::Stretch,
@@ -524,7 +383,7 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
     }
     collapsible->setHeader(std::move(header));
 
-    if (!view.expanded) {
+    if (!expanded) {
       collapsible->setBody(ui::column({}));
     } else {
       auto body = ui::column({
@@ -625,7 +484,7 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
       collapsible->setBody(std::move(body));
     }
 
-    collapsible->setExpandedImmediate(view.expanded);
+    collapsible->setExpandedImmediate(expanded);
     card->addChild(std::move(collapsible));
     page->addChild(std::move(card));
   }
@@ -656,43 +515,6 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
         emptyMessage, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
   }
-
-  Flex* integration = addSection(*page, "Apply", scale);
-  addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-  integration->addChild(makeLabel(
-      "Advanced has no page-wide reset. Reset individual managed rows; dedicated-page, file-managed, and "
-      "unsupported values stay read-only with a reason.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto actions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  actions->addChild(ui::spacer());
-  actions->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  actions->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
-  integration->addChild(std::move(actions));
 
   (void)renderer;
   return page;

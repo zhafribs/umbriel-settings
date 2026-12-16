@@ -293,49 +293,224 @@ namespace settings_ui {
     return row;
   }
 
-  inline void addOriginBadges(Flex& titleRow, const schema_values::Resolution& resolution, float scale) {
+  inline std::string formatOptionNumber(double value) {
+    std::string text = std::format("{:.3F}", value);
+    while (!text.empty() && text.back() == '0') {
+      text.pop_back();
+    }
+    if (!text.empty() && text.back() == '.') {
+      text.pop_back();
+    }
+    return text;
+  }
+
+  inline std::string optionTechnicalDetails(const schema::Option& option) {
+    std::string caption = option.path + "  ·  " + std::string(schema::kindName(option.kind));
+    if (option.min.has_value() && option.max.has_value()) {
+      caption += "  ·  range " + formatOptionNumber(*option.min) + ".." + formatOptionNumber(*option.max);
+    }
+    if (option.hasDefault) {
+      caption += "  ·  default " + option.defaultValue.dump();
+    }
+    if (!option.format.empty()) {
+      caption += "  ·  format " + option.format;
+    }
+    if (!option.values.empty()
+        && (option.kind == schema::Kind::String || option.kind == schema::Kind::Enum
+            || option.kind == schema::Kind::EnumOrArray)) {
+      caption += "  ·  values";
+      for (const std::string& value : option.values) {
+        caption += " " + value;
+      }
+    }
+    return caption;
+  }
+
+  // Only show UI states the user can act on, matching Noctalia's Override badge.
+  // Inherited, Default, and Unset are the normal baseline and stay badge-free.
+  inline void addEffectiveBadges(Flex& actions, const schema_values::Resolution& resolution, float scale) {
     switch (resolution.origin) {
     case schema_values::Origin::Managed:
-      titleRow.addChild(makeBadge(
-          "Managed", colorSpecFromRole(ColorRole::Primary, 0.16F), colorSpecFromRole(ColorRole::Primary), scale
+      actions.addChild(makeBadge(
+          "Override", colorSpecFromRole(ColorRole::PrimaryContainer),
+          colorSpecFromRole(ColorRole::OnPrimaryContainer), scale
       ));
       break;
     case schema_values::Origin::PendingReset:
-      titleRow.addChild(makeBadge(
+      actions.addChild(makeBadge(
           "Pending reset", colorSpecFromRole(ColorRole::Secondary, 0.16F),
           colorSpecFromRole(ColorRole::Secondary), scale
       ));
       break;
     case schema_values::Origin::NotActive:
-      titleRow.addChild(makeBadge(
+      actions.addChild(makeBadge(
           "Not active", colorSpecFromRole(ColorRole::ErrorContainer, 0.3F),
           colorSpecFromRole(ColorRole::Error), scale
       ));
       break;
     case schema_values::Origin::Inherited:
-      titleRow.addChild(makeBadge(
-          "Inherited", colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.65F),
-          colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
-      ));
-      break;
     case schema_values::Origin::Default:
-      titleRow.addChild(makeBadge(
-          "Default", colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.45F),
-          colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
-      ));
-      break;
     case schema_values::Origin::Unset:
-      titleRow.addChild(makeBadge(
-          "Unset", colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.45F),
-          colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
-      ));
       break;
     }
     if (resolution.staged) {
-      titleRow.addChild(makeBadge(
+      actions.addChild(makeBadge(
           "Staged", colorSpecFromRole(ColorRole::Secondary, 0.16F),
           colorSpecFromRole(ColorRole::Secondary), scale
       ));
+    }
+  }
+
+  struct OptionRowSpec {
+    const schema::Option& option;
+    const schema_meta::FieldMeta& meta;
+    const schema_values::Resolution& resolution;
+    bool controlsEnabled = true;
+    bool managed = false;
+    bool canReset = false;
+    bool advancedDetails = false;
+    std::string defaultLabel = "Default";
+    std::string placeholder;
+    std::string extraHint;
+    std::string readOnlyValue;
+    std::optional<std::string> readOnlyReason;
+    std::function<void(const nlohmann::json&)> stage;
+    std::function<void()> clear;
+    std::function<void()> reset;
+    float scale = 1.0F;
+  };
+
+  // Compact Noctalia-style setting row: title and explanation on the left,
+  // override state, reset, and the control on the right.
+  inline void addOptionRow(Flex& parent, OptionRowSpec spec) {
+    const float scale = spec.scale;
+    const schema::Option& option = spec.option;
+    const schema_meta::FieldMeta& meta = spec.meta;
+
+    auto copy = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+        .flexGrow = 1.0F,
+    });
+    auto titleRow = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceXs * scale,
+        .fillWidth = true,
+    });
+    titleRow->addChild(makeLabel(
+        meta.label.empty() ? option.path : meta.label, Style::fontSizeBody * scale,
+        colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+    ));
+    copy->addChild(std::move(titleRow));
+    if (!meta.description.empty()) {
+      copy->addChild(ui::label({
+          .text = meta.description,
+          .fontSize = Style::fontSizeCaption * scale,
+          .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+          .maxLines = 5,
+      }));
+    }
+    if (!spec.extraHint.empty()) {
+      copy->addChild(makeLabel(spec.extraHint, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)));
+    }
+    if (spec.advancedDetails) {
+      copy->addChild(makeLabel(
+          optionTechnicalDetails(option), Style::fontSizeMini * scale,
+          colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    }
+    if (spec.readOnlyReason.has_value()) {
+      copy->addChild(makeLabel(
+          *spec.readOnlyReason, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    }
+
+    auto actions = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceSm * scale,
+    });
+    addEffectiveBadges(*actions, spec.resolution, scale);
+    if (spec.canReset && spec.reset != nullptr) {
+      actions->addChild(ui::button({
+          .text = "Reset",
+          .fontSize = Style::fontSizeCaption * scale,
+          .variant = ButtonVariant::Ghost,
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .styleRadius = Style::radiusMd,
+          .styleRadiusScale = scale,
+          .onClick = spec.reset,
+      }));
+    }
+
+    std::unique_ptr<Node> control;
+    if (spec.readOnlyReason.has_value()) {
+      control = ui::label({
+          .text = spec.readOnlyValue.empty() ? std::string("Unset") : spec.readOnlyValue,
+          .fontSize = Style::fontSizeBody * scale,
+          .color = colorSpecFromRole(ColorRole::OnSurface),
+      });
+    } else {
+      schema_form::Context context{
+          .option = option,
+          .value = spec.resolution.hasValue ? &spec.resolution.value : nullptr,
+          .hasValue = spec.resolution.hasValue,
+          .managed = spec.managed,
+          .enabled = spec.controlsEnabled,
+          .scale = scale,
+          .unit = meta.unit,
+          .defaultLabel = spec.defaultLabel,
+          .placeholder = spec.placeholder,
+          .stage = spec.stage,
+          .clear = spec.clear,
+      };
+      control = schema_form::buildControl(context);
+    }
+
+    const bool blockLayout = option.kind == schema::Kind::StringArray
+        || option.kind == schema::Kind::Map || option.kind == schema::Kind::ArrayOfTables;
+    if (!blockLayout && control != nullptr) {
+      actions->addChild(std::move(control));
+    }
+
+    if (blockLayout) {
+      auto header = ui::row(
+          {
+              .align = FlexAlign::Center,
+              .justify = FlexJustify::SpaceBetween,
+              .gap = Style::spaceSm * scale,
+              .paddingV = 2.0F * scale,
+              .minHeight = Style::controlHeight * scale,
+              .fillWidth = true,
+          },
+          std::move(copy), std::move(actions)
+      );
+      parent.addChild(std::move(header));
+      if (control != nullptr) {
+        control->setFlexGrow(1.0F);
+        auto controlRow = ui::row({
+            .align = FlexAlign::Stretch,
+            .paddingV = Style::spaceXs * scale,
+            .fillWidth = true,
+        });
+        controlRow->addChild(std::move(control));
+        parent.addChild(std::move(controlRow));
+      }
+    } else {
+      auto row = ui::row(
+          {
+              .align = FlexAlign::Center,
+              .justify = FlexJustify::SpaceBetween,
+              .gap = Style::spaceSm * scale,
+              .paddingV = 2.0F * scale,
+              .minHeight = Style::controlHeight * scale,
+              .fillWidth = true,
+          },
+          std::move(copy), std::move(actions)
+      );
+      parent.addChild(std::move(row));
     }
   }
 
@@ -516,11 +691,5 @@ namespace settings_ui {
     }));
   }
 
-  inline Flex* addStatusSection(Flex& parent, Flex* pillRow, std::string_view title, float scale) {
-    Node* card = nullptr;
-    Flex* body = addSection(parent, title, scale, &card);
-    addJumpPill(pillRow, title, card, scale);
-    return body;
-  }
 
 } // namespace settings_ui

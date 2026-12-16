@@ -7,6 +7,6 @@
 - Cheatsheet, focus-on-activate, modal-dialog attachment, restored maximize
 - NVIDIA synchronization workaround
 
-Edits are staged. **Apply** validates and writes; **Discard** drops pending edits; **Reset Page** stages removal of all managed General keys.
+Edits are staged. **Apply** validates and writes; **Discard** drops pending edits; **Reset Page** in the filter row (with confirmation) stages removal of all managed General keys. The first section opens by default.
 
 [All pages](README.md)

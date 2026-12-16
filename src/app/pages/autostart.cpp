@@ -19,7 +19,7 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
   ));
 
   Flex* pillRow = addPillRow(header, scale);
-  auto& expanded = m_pageExpandedSections[Page::Autostart];
+  auto& expanded = expandedSections(Page::Autostart, "startup-commands");
   std::vector<std::string> effectiveItems;
   bool effectivePresent = false;
   if (m_autostartError.empty()) {
@@ -78,46 +78,6 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
   } else if (effectivePresent) {
     source = "Default";
   }
-  const std::string effectiveCount =
-      m_autostartError.empty() ? std::to_string(effectiveItems.size()) : std::string("Unavailable");
-
-  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
-  addStatusRow(*status, "Effective commands", effectiveCount, scale);
-  addStatusRow(*status, "Source", source, scale);
-  addStatusRow(
-      *status, "Managed override",
-      managedPresent && savedShadowed ? "Yes · not active"
-          : managedPresent             ? "Yes · replaces inherited"
-                                       : "No",
-      scale
-  );
-  addStatusRow(*status, "Displayed commands", std::to_string(displayItems.size()), scale);
-  auto statusActions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  statusActions->addChild(ui::spacer());
-  statusActions->addChild(ui::button({
-      .text = "Refresh",
-      .fontSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() {
-        loadSchema();
-        refreshAutostart();
-        requestRebuild();
-      },
-  }));
-  status->addChild(std::move(statusActions));
-  status->addChild(makeLabel(
-      "Restart required: commands run at startup, so applied changes appear on the next Umbriel startup.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-
   if (!m_autostartError.empty()) {
     auto notice = ui::column({
         .align = FlexAlign::Stretch,
@@ -228,54 +188,6 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
       "Commands are plain shell command lines. A managed empty list suppresses the inherited autostart list.",
       Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
-
-  Flex* integration = addSection(*page, "Apply", scale);
-  addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-  integration->addChild(makeLabel(
-      "Reset Page removes the managed general.autostart array. The inherited list returns after Apply and "
-      "the next startup.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto actions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  actions->addChild(ui::button({
-      .text = "Reset Page",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = m_store.loaded(),
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { resetAutostartPage(); },
-  }));
-  actions->addChild(ui::spacer());
-  actions->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  actions->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
-  integration->addChild(std::move(actions));
 
   (void)renderer;
   return page;

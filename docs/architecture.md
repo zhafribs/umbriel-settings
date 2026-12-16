@@ -39,12 +39,14 @@ library from Noctalia Settings (vendored under `vendor/noctalia-ui/`).
 
 ## UI conventions
 
-- Pages share the same page hero, card, badge, and collapsible-section helpers
-  in `src/app/window_internal.h`.
-- Appearance, Input, and Layout & Workspaces pin the notice + hero + jump-pill
-  row above their scroll region; other long pages use a normal scrolling column
-  with an Apply/Discard footer.
-- All user-visible strings are added through the translation table (`i18n`).
+- Pages share the page heading, card, compact option-row, badge, collapsible
+  section, and jump-pill helpers in `src/app/window_internal.h`.
+- Every page pins its notice banner, heading, and jump-pill row above the
+  scrolling content. The first section opens by default.
+- Schema rows are compact and Noctalia-style: label and explanation on the left,
+  override state, Reset, and the control on the right. Status/Summary and
+  Apply/Discard footer cards are not used; Reset Page and pending Apply/Discard
+  actions live in the filter row.
 
 ## Verification
 

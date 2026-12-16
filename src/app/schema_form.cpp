@@ -209,32 +209,25 @@ namespace {
           .fontSize = Style::fontSizeCaption * context.scale,
           .scale = context.scale,
           .compact = true,
-          .width = std::max(220.0F, 82.0F * static_cast<float>(choices.size())) * context.scale,
           .onChange = publish,
       });
     }
 
-    auto row = ui::row({
-        .align = FlexAlign::Center,
-        .wrap = true,
-        .gap = Style::spaceXs * context.scale,
-        .fillWidth = true,
-    });
-    for (std::size_t i = 0; i < choices.size(); ++i) {
-      const bool isSelected = i == selected;
-      row->addChild(ui::button({
-          .text = choiceLabel(choices[i]),
-          .fontSize = Style::fontSizeCaption * context.scale,
-          .selected = isSelected,
-          .variant = isSelected ? ButtonVariant::Primary : ButtonVariant::Default,
-          .minHeight = Style::controlHeightSm * context.scale,
-          .paddingV = Style::spaceXs * context.scale,
-          .paddingH = Style::spaceSm * context.scale,
-          .radius = Style::scaledRadiusMd(context.scale),
-          .onClick = [publish, i]() { publish(i); },
-      }));
+    std::vector<std::string> options;
+    options.reserve(choices.size());
+    for (const std::optional<std::string>& choice : choices) {
+      options.push_back(choiceLabel(choice));
     }
-    return row;
+    return ui::select({
+        .options = std::move(options),
+        .selectedIndex = selected,
+        .fontSize = Style::fontSizeBody * context.scale,
+        .controlHeight = Style::controlHeight * context.scale,
+        .glyphSize = Style::fontSizeBody * context.scale,
+        .width = 190.0F * context.scale,
+        .height = Style::controlHeight * context.scale,
+        .onSelectionChanged = [publish](std::size_t index, std::string_view /*label*/) { publish(index); },
+    });
   }
 
   double fallbackNumber(const schema::Option& option) {
@@ -275,7 +268,6 @@ namespace {
         .fontSize = Style::fontSizeCaption * context.scale,
         .scale = context.scale,
         .compact = true,
-        .width = 260.0F * context.scale,
         .onChange =
             [includeDefault, stage = context.stage, clear = context.clear](std::size_t index) {
               if (includeDefault && index == 0) {
@@ -327,6 +319,8 @@ namespace {
         .text = formatValue(current, context.unit),
         .fontSize = Style::fontSizeMini * context.scale,
         .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+        .minWidth = 48.0F * context.scale,
+        .maxLines = 1,
     });
     Label* valueLabelPtr = valueLabel.get();
 
@@ -336,7 +330,8 @@ namespace {
         .step = step,
         .value = current,
         .enabled = true,
-        .flexGrow = 1.0F,
+        .width = 150.0F * context.scale,
+        .height = Style::controlHeight * context.scale,
         .onValueChanged =
             [valueLabelPtr, unit = context.unit](double value) {
               valueLabelPtr->setText(formatValue(value, unit));
@@ -349,14 +344,13 @@ namespace {
       }
     });
 
-    auto column = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceXs * context.scale,
-        .fillWidth = true,
-    });
-    column->addChild(std::move(slider));
-    column->addChild(std::move(valueLabel));
-    return column;
+    return ui::row(
+        {
+            .align = FlexAlign::Center,
+            .gap = Style::spaceSm * context.scale,
+        },
+        std::move(slider), std::move(valueLabel)
+    );
   }
 
   std::unique_ptr<Node> buildNullableScalar(const schema_form::Context& context, bool floating) {
@@ -380,7 +374,6 @@ namespace {
         .fontSize = Style::fontSizeCaption * context.scale,
         .scale = context.scale,
         .compact = true,
-        .width = 220.0F * context.scale,
         .onChange =
             [stage = context.stage, clear = context.clear, hasValue = context.hasValue, fallback,
              floating](std::size_t index) {
@@ -438,8 +431,8 @@ namespace {
         .horizontalPadding = Style::spaceSm * context.scale,
         .clearButtonEnabled = true,
         .invalid = false,
+        .width = 220.0F * context.scale,
         .height = Style::controlHeight * context.scale,
-        .flexGrow = 1.0F,
         .onSubmit = submit,
         .submitOnFocusLoss = true,
     });
@@ -541,8 +534,8 @@ namespace {
         .horizontalPadding = Style::spaceSm * context.scale,
         .clearButtonEnabled = true,
         .invalid = false,
+        .width = 220.0F * context.scale,
         .height = Style::controlHeight * context.scale,
-        .flexGrow = 1.0F,
         .onSubmit = submit,
         .submitOnFocusLoss = true,
     }));
@@ -601,7 +594,7 @@ namespace {
         .align = FlexAlign::Center,
         .wrap = true,
         .gap = Style::spaceXs * context.scale,
-        .fillWidth = true,
+        .maxWidth = 320.0F * context.scale,
     });
     for (const std::string& value : context.option.values) {
       const bool isSelected = selected.contains(value);

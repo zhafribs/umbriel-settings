@@ -869,44 +869,61 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
       window_rules::classifyEffective(m_windowRules);
   const std::string query = m_searchQuery;
   Flex* pillRow = query.empty() ? addPillRow(header, scale) : nullptr;
-  auto& expanded = m_pageExpandedSections[Page::WindowRules];
+  auto& expanded = expandedSections(Page::WindowRules, "managed");
 
-  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
-  addStatusRow(*status, "Managed rules", std::to_string(m_windowRules.managed.size()), scale);
-  addStatusRow(*status, "Inherited rules", std::to_string(classification.inheritedCount), scale);
-  addStatusRow(*status, "Effective rules", std::to_string(m_windowRules.effective.size()), scale);
-  if (!m_windowRulesError.empty()) {
-    status->addChild(makeLabel(
-        m_windowRulesError, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
-    ));
+  {
+    std::string errorText;
+    if (!m_windowRulesError.empty()) {
+      errorText += m_windowRulesError;
+    }
+    if (!m_schemaError.empty()) {
+      if (!errorText.empty()) {
+        errorText += "\n";
+      }
+      errorText += m_schemaError;
+    }
+    if (!hasWindowRuleSchema && m_schemaError.empty()) {
+      if (!errorText.empty()) {
+        errorText += "\n";
+      }
+      errorText += "The installed Umbriel schema does not expose window_rule fields. Upgrade Umbriel to edit window rules.";
+    }
+    if (!errorText.empty()) {
+      auto notice = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = Style::spaceXs * scale,
+          .padding = Style::spaceMd * scale,
+          .fill = colorSpecFromRole(ColorRole::ErrorContainer, 0.55F),
+          .radius = Style::scaledRadiusMd(scale),
+          .border = colorSpecFromRole(ColorRole::Error, 0.55F),
+          .borderWidth = Style::borderWidth,
+      });
+      notice->addChild(makeLabel(
+          "Window rules unavailable", Style::fontSizeBody * scale,
+          colorSpecFromRole(ColorRole::OnErrorContainer), FontWeight::Bold
+      ));
+      notice->addChild(makeLabel(
+          errorText, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnErrorContainer)
+      ));
+      page->addChild(std::move(notice));
+    }
+    if (!m_windowRuleCaptureNotice.empty()) {
+      auto notice = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = Style::spaceXs * scale,
+          .padding = Style::spaceMd * scale,
+          .fill = colorSpecFromRole(ColorRole::PrimaryContainer, 0.45F),
+          .radius = Style::scaledRadiusMd(scale),
+          .border = colorSpecFromRole(ColorRole::Primary, 0.35F),
+          .borderWidth = Style::borderWidth,
+      });
+      notice->addChild(makeLabel(
+          m_windowRuleCaptureNotice, Style::fontSizeCaption * scale,
+          colorSpecFromRole(ColorRole::OnPrimaryContainer)
+      ));
+      page->addChild(std::move(notice));
+    }
   }
-  if (!m_schemaError.empty()) {
-    status->addChild(makeLabel(
-        m_schemaError, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
-    ));
-  }
-  if (!hasWindowRuleSchema && m_schemaError.empty()) {
-    status->addChild(makeLabel(
-        "The installed Umbriel schema does not expose window_rule fields. Upgrade Umbriel to edit window rules.",
-        Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
-    ));
-  }
-  if (!m_windowRuleCaptureNotice.empty()) {
-    status->addChild(makeLabel(
-        m_windowRuleCaptureNotice, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Primary)
-    ));
-  }
-  status->addChild(makeLabel(
-      "Managed rules are appended through the optional include. A rule defined later in config.toml or "
-      "another include is evaluated after these and wins conflicting fields. Inherited rules cannot be "
-      "edited or disabled from here; copy one to create a managed rule.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  status->addChild(makeLabel(
-      "Umbriel window rules have no enabled flag or description. Removing a managed rule is the only way to "
-      "disable it.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
 
   if (m_windowRuleDraft.has_value()) {
     const std::string editorTitle = m_windowRuleEditIndex.has_value() ? "Edit window rule" : "New window rule";
@@ -1264,56 +1281,6 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
       ));
     }
   }
-
-  Flex* integration = addSection(*page, "Apply", scale);
-  addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-  integration->addChild(makeLabel(
-      "Window rules are written as [[window_rule]] entries in the managed file. Nothing is written until "
-      "Apply; Apply validates the candidate with Umbriel before publishing.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto actions = ui::row({
-      .align = FlexAlign::Center,
-      .wrap = true,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  actions->addChild(ui::button({
-      .text = "Remove Managed Rules",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = m_store.loaded()
-          && (!m_windowRules.managed.empty() || m_store.contains("window_rule")),
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { resetWindowRules(); },
-  }));
-  actions->addChild(ui::spacer());
-  actions->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  actions->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
-  integration->addChild(std::move(actions));
 
   (void)renderer;
   return page;

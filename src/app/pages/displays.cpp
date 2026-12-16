@@ -428,88 +428,13 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
   ));
 
   Flex* pillRow = addPillRow(header, scale);
-  auto& expanded = m_pageExpandedSections[Page::Displays];
-  const toml::table* managedOutputs = m_outputsStore.getTable("output");
-  const std::size_t managedOutputCount = managedOutputs != nullptr ? managedOutputs->size() : 0;
-
-  Flex* summary = addStatusSection(*page, pillRow, "Summary", scale);
-  addStatusRow(*summary, "Outputs", std::to_string(m_state.outputs.size()), scale);
-  addStatusRow(*summary, "Managed output tables", std::to_string(managedOutputCount), scale);
-  addStatusRow(*summary, "Source", "umbriel outputs --json", scale, true);
-  auto summaryActions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  summaryActions->addChild(ui::button({
-      .text = "Refresh",
-      .fontSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Secondary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { refreshEnvironment(); },
-  }));
-  summaryActions->addChild(ui::spacer());
-  summaryActions->addChild(ui::button({
-      .text = "Reset Displays",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = managedOutputCount > 0,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { resetDisplaysPage(); },
-  }));
-  summary->addChild(std::move(summaryActions));
-
+  auto& expanded = expandedSections(Page::Displays, "arrangement");
   Flex* arrangement = addPageSection(*page, pillRow, "Arrangement", "arrangement", expanded, scale, true);
   arrangement->addChild(makeLabel(
       "Drag a display to update its logical position. Edges snap when they align with another display.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
   arrangement->addChild(buildDisplayArrangement(scale));
-
-  const auto addFooter = [&]() {
-    Flex* integration = addSection(*page, "Apply", scale);
-    addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-    integration->addChild(makeLabel(
-        "Apply writes staged output overrides to umbriel-outputs.toml and reloads Umbriel. Reset Displays "
-        "remains in Summary.",
-        Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    auto actions = ui::row({
-        .align = FlexAlign::Center,
-        .gap = Style::spaceSm * scale,
-        .fillWidth = true,
-    });
-    actions->addChild(ui::spacer());
-    actions->addChild(ui::button({
-        .text = "Discard",
-        .fontSize = Style::fontSizeCaption * scale,
-        .enabled = hasPendingChanges(),
-        .variant = ButtonVariant::Ghost,
-        .minHeight = Style::controlHeightSm * scale,
-        .paddingV = Style::spaceXs * scale,
-        .paddingH = Style::spaceSm * scale,
-        .radius = Style::scaledRadiusMd(scale),
-        .onClick = [this]() { discardChanges(); },
-    }));
-    actions->addChild(ui::button({
-        .text = "Apply",
-        .fontSize = Style::fontSizeCaption * scale,
-        .enabled = hasPendingChanges() && m_outputsStore.loaded(),
-        .variant = ButtonVariant::Primary,
-        .minHeight = Style::controlHeightSm * scale,
-        .paddingV = Style::spaceXs * scale,
-        .paddingH = Style::spaceMd * scale,
-        .radius = Style::scaledRadiusMd(scale),
-        .onClick = [this]() { applyChanges(); },
-    }));
-    integration->addChild(std::move(actions));
-  };
 
   if (m_state.outputs.empty()) {
     Flex* empty = addSection(*page, "No outputs", scale);
@@ -518,7 +443,6 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         "press Refresh after connecting a display.",
         Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
-    addFooter();
     return page;
   }
 
@@ -997,7 +921,6 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
 
   }
 
-  addFooter();
   (void)renderer;
   return page;
 }

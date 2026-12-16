@@ -65,110 +65,19 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
     }
   }
 
-  std::unordered_set<std::string>& expanded = m_pageExpandedSections[Page::Input];
+  const auto& inputSections = schema_meta::inputSections();
+  std::unordered_set<std::string>& expanded = expandedSections(
+      Page::Input, inputSections.empty() ? std::string_view{} : inputSections.front().id
+  );
   Flex* pillRow = nullptr;
   if (!searching) {
     pillRow = addPillRow(header, scale);
   }
 
-  std::size_t inputLeafCount = 0;
-  for (const schema::Option* option : m_schema.leaves("input")) {
-    if (option != nullptr && option->path != "input.cursor.theme" && option->path != "input.cursor.size") {
-      ++inputLeafCount;
+  const auto matches = [this, &query](const schema_meta::FieldMeta& meta, const schema::Option& option) {
+    if (m_showOverriddenOnly && !m_store.contains(option.path)) {
+      return false;
     }
-  }
-
-  std::size_t managedCount = 0;
-  std::size_t pendingCount = 0;
-  std::size_t inactiveCount = 0;
-  for (const schema::Option* option : visibleLeaves) {
-    if (m_store.contains(option->path)) {
-      ++managedCount;
-    }
-    switch (resolve(*option).origin) {
-    case schema_values::Origin::PendingReset:
-      ++pendingCount;
-      break;
-    case schema_values::Origin::NotActive:
-      ++inactiveCount;
-      break;
-    default:
-      break;
-    }
-  }
-
-  std::size_t deviceCount = 0;
-  if (m_inputError.empty()) {
-    const auto found = m_inputSnapshot.values.find("input.device");
-    if (found != m_inputSnapshot.values.end() && found->second.is_array()) {
-      deviceCount = found->second.size();
-    }
-  }
-
-  if (!m_schemaError.empty() || !m_inputError.empty()) {
-    const std::string error = !m_schemaError.empty() ? m_schemaError : m_inputError;
-    auto notice = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceXs * scale,
-        .padding = Style::spaceMd * scale,
-        .fill = colorSpecFromRole(ColorRole::ErrorContainer, 0.55F),
-        .radius = Style::scaledRadiusMd(scale),
-        .border = colorSpecFromRole(ColorRole::Error, 0.55F),
-        .borderWidth = Style::borderWidth,
-    });
-    notice->addChild(makeLabel(
-        m_schemaError.empty() ? "Input values unavailable" : "Input schema unavailable",
-        Style::fontSizeBody * scale,
-        colorSpecFromRole(ColorRole::OnErrorContainer), FontWeight::Bold
-    ));
-    notice->addChild(makeLabel(
-        error, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnErrorContainer)
-    ));
-    page->addChild(std::move(notice));
-  }
-
-  const std::string schemaLabel = m_schemaError.empty()
-      ? (m_schema.version.empty() ? std::string("Loaded") : m_schema.version
-            + (m_schema.revision.empty() ? std::string{} : " · " + m_schema.revision))
-      : std::string("Unavailable");
-  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
-  addStatusRow(*status, "Schema", schemaLabel, scale, true);
-  addStatusRow(
-      *status, "Effective source",
-      m_inputError.empty() ? "umbriel config get input --json" : m_inputError, scale, true
-  );
-  addStatusRow(*status, "Input leaves", std::to_string(inputLeafCount), scale);
-  addStatusRow(*status, "Managed", std::to_string(managedCount), scale);
-  addStatusRow(*status, "Pending reset", std::to_string(pendingCount), scale);
-  addStatusRow(*status, "Not active", std::to_string(inactiveCount), scale);
-  addStatusRow(*status, "Per-device overrides", std::to_string(deviceCount), scale);
-  auto statusActions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  statusActions->addChild(ui::spacer());
-  statusActions->addChild(ui::button({
-      .text = "Refresh",
-      .fontSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() {
-        loadSchema();
-        requestRebuild();
-      },
-  }));
-  status->addChild(std::move(statusActions));
-  status->addChild(makeLabel(
-      "Managed values are written sparsely to umbriel-settings.toml. Cursor theme and size are edited on the "
-      "Cursors page, and [[input.device]] overrides are left alone.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-
-  const auto matches = [&query](const schema_meta::FieldMeta& meta, const schema::Option& option) {
     if (query.empty()) {
       return true;
     }
@@ -223,111 +132,35 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
     requestRebuild();
   };
 
-  const auto addOptionRow = [&](Flex& body, const schema::Option& option, const schema_meta::FieldMeta& meta) {
+  const auto addRow = [&](Flex& body, const schema::Option& option, const schema_meta::FieldMeta& meta) {
     const schema_values::Resolution resolution = resolve(option);
     const bool canReset = resolution.origin == schema_values::Origin::Managed
         || resolution.origin == schema_values::Origin::PendingReset
         || resolution.origin == schema_values::Origin::NotActive;
-
-    auto row = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceXs * scale,
-        .paddingV = Style::spaceSm * scale,
-        .fillWidth = true,
-    });
-    auto titleRow = ui::row({
-        .align = FlexAlign::Center,
-        .wrap = true,
-        .gap = Style::spaceXs * scale,
-        .fillWidth = true,
-    });
-    titleRow->addChild(makeLabel(
-        meta.label.empty() ? option.path : meta.label, Style::fontSizeBody * scale,
-        colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
-    ));
-    addOriginBadges(*titleRow, resolution, scale);
-    titleRow->addChild(ui::spacer());
-    if (canReset) {
-      titleRow->addChild(ui::button({
-          .text = "Reset",
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = ButtonVariant::Ghost,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, clearNotice, path = option.path]() {
-                (void)m_store.remove(path);
-                clearNotice();
-                requestRebuild();
-              },
-      }));
-    }
-
-    schema_form::Context context{
+    OptionRowSpec spec{
         .option = option,
-        .value = resolution.hasValue ? &resolution.value : nullptr,
-        .hasValue = resolution.hasValue,
+        .meta = meta,
+        .resolution = resolution,
+        .controlsEnabled = controlsEnabled,
         .managed = m_store.contains(option.path),
-        .enabled = controlsEnabled,
-        .scale = scale,
-        .unit = meta.unit,
-        .stage = [stageValue, path = option.path](const nlohmann::json& value) {
-          stageValue(path, value);
-        },
+        .canReset = canReset,
+        .advancedDetails = m_showAdvanced,
+        .stage = [stageValue, path = option.path](const nlohmann::json& value) { stageValue(path, value); },
         .clear =
             [this, clearNotice, path = option.path]() {
               (void)m_store.remove(path);
               clearNotice();
               requestRebuild();
             },
+        .reset =
+            [this, clearNotice, path = option.path]() {
+              (void)m_store.remove(path);
+              clearNotice();
+              requestRebuild();
+            },
+        .scale = scale,
     };
-    auto control = schema_form::buildControl(context);
-    const bool inlineBool = isInlineBoolOption(option);
-    if (inlineBool) {
-      titleRow->addChild(std::move(control));
-    }
-    row->addChild(std::move(titleRow));
-
-    std::string caption = option.path + "  ·  " + std::string(schema::kindName(option.kind));
-    if (option.min.has_value() && option.max.has_value()) {
-      caption += "  ·  range " + formatNumber(*option.min) + ".." + formatNumber(*option.max);
-    }
-    if (option.hasDefault) {
-      caption += "  ·  default " + option.defaultValue.dump();
-    }
-    if (!option.format.empty()) {
-      caption += "  ·  format " + option.format;
-    }
-    if (!option.values.empty() && option.kind == schema::Kind::String) {
-      caption += "  ·  values";
-      for (const std::string& value : option.values) {
-        caption += " " + value;
-      }
-    }
-    row->addChild(makeLabel(
-        caption, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    if (!meta.description.empty()) {
-      row->addChild(makeLabel(
-          meta.description, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-      ));
-    }
-
-    if (!inlineBool) {
-      control->setFlexGrow(1.0F);
-      auto controlRow = ui::row({
-          .align = FlexAlign::Center,
-          .gap = Style::spaceSm * scale,
-          .fillWidth = true,
-      });
-      controlRow->addChild(std::move(control));
-      row->addChild(std::move(controlRow));
-    }
-
-    body.addChild(std::move(row));
-    body.addChild(ui::separator({}));
+    addOptionRow(body, std::move(spec));
   };
 
   const auto storeNumber = [this](std::string_view path) -> std::optional<double> {
@@ -407,32 +240,41 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
       requestRebuild();
     };
 
-    auto row = ui::column({
+    auto copy = ui::column({
         .align = FlexAlign::Stretch,
         .gap = Style::spaceXs * scale,
-        .paddingV = Style::spaceSm * scale,
-        .fillWidth = true,
+        .flexGrow = 1.0F,
     });
-    auto titleRow = ui::row({
-        .align = FlexAlign::Center,
-        .wrap = true,
-        .gap = Style::spaceXs * scale,
-        .fillWidth = true,
-    });
-    titleRow->addChild(makeLabel(
+    copy->addChild(makeLabel(
         meta.label, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
     ));
-    addOriginBadges(*titleRow, resolution, scale);
-    titleRow->addChild(ui::spacer());
+    if (!meta.description.empty()) {
+      copy->addChild(makeLabel(
+          meta.description, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    }
+    if (m_showAdvanced) {
+      copy->addChild(makeLabel(
+          optionTechnicalDetails(option), Style::fontSizeMini * scale,
+          colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    }
+
+    auto actions = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceSm * scale,
+    });
+    addEffectiveBadges(*actions, resolution, scale);
     if (managedAny) {
-      titleRow->addChild(ui::button({
+      actions->addChild(ui::button({
           .text = "Reset",
-          .fontSize = Style::fontSizeMini * scale,
+          .fontSize = Style::fontSizeCaption * scale,
           .variant = ButtonVariant::Ghost,
           .minHeight = Style::controlHeightSm * scale,
           .paddingV = Style::spaceXs * scale,
           .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
+          .styleRadius = Style::radiusMd,
+          .styleRadiusScale = scale,
           .onClick = [this, saveNotice]() {
             (void)m_store.remove(kInputScrollFactor);
             (void)m_store.remove(kInputScrollHorizontal);
@@ -442,30 +284,17 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
           },
       }));
     }
-    row->addChild(std::move(titleRow));
-
-    std::string caption =
-        option.path + "  ·  " + std::string(schema::kindName(option.kind)) + "  ·  range "
-        + formatNumber(option.min.value_or(0.0)) + ".." + formatNumber(option.max.value_or(0.0));
-    row->addChild(makeLabel(
-        caption, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    row->addChild(makeLabel(
-        meta.description, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-
     std::vector<ui::SegmentedOption> modes;
     modes.push_back({.label = "Default"});
     modes.push_back({.label = "Uniform"});
     modes.push_back({.label = "Per-axis"});
-    row->addChild(ui::segmented({
+    actions->addChild(ui::segmented({
         .options = std::move(modes),
         .selectedIndex = static_cast<std::size_t>(mode),
         .fontSize = Style::fontSizeCaption * scale,
         .scale = scale,
         .compact = true,
         .enabled = controlsEnabled,
-        .width = 320.0F * scale,
         .onChange =
             [this, saveNotice, managedAny, mode, stageUniform, stagePerAxis, uniformValue,
              horizontalValue, verticalValue](std::size_t index) {
@@ -491,6 +320,17 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
               }
             },
     }));
+    body.addChild(ui::row(
+        {
+            .align = FlexAlign::Center,
+            .justify = FlexJustify::SpaceBetween,
+            .gap = Style::spaceSm * scale,
+            .paddingV = 2.0F * scale,
+            .minHeight = Style::controlHeight * scale,
+            .fillWidth = true,
+        },
+        std::move(copy), std::move(actions)
+    ));
 
     const auto addSlider = [&](double value, std::function<void(double)> onChanged,
                                std::function<void(double)> onDragEnd) {
@@ -498,6 +338,8 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
           .text = formatNumber(value),
           .fontSize = Style::fontSizeMini * scale,
           .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+          .minWidth = 48.0F * scale,
+          .maxLines = 1,
       });
       Label* valueLabelPtr = valueLabel.get();
       auto slider = ui::slider({
@@ -506,7 +348,8 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
           .step = 0.1,
           .value = value,
           .enabled = controlsEnabled,
-          .flexGrow = 1.0F,
+          .width = 180.0F * scale,
+          .height = Style::controlHeight * scale,
           .onValueChanged =
               [valueLabelPtr, onChanged](double next) {
                 std::string text = std::format("{:.3F}", next);
@@ -526,24 +369,29 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
           onDragEnd(sliderPtr->value());
         }
       });
-      auto column = ui::column({
-          .align = FlexAlign::Stretch,
-          .gap = Style::spaceXs * scale,
-          .fillWidth = true,
-      });
-      column->addChild(std::move(slider));
-      column->addChild(std::move(valueLabel));
-      return column;
+      return ui::row(
+          {
+              .align = FlexAlign::Center,
+              .gap = Style::spaceSm * scale,
+          },
+          std::move(slider), std::move(valueLabel)
+      );
     };
     auto values = std::make_shared<std::pair<double, double>>(horizontalValue, verticalValue);
+    auto controls = ui::column({
+        .align = FlexAlign::End,
+        .gap = Style::spaceXs * scale,
+        .paddingV = Style::spaceXs * scale,
+        .fillWidth = true,
+    });
     if (mode == 1) {
-      row->addChild(addSlider(
+      controls->addChild(addSlider(
           uniformValue,
           [](double) {},
           [stageUniform](double value) { stageUniform(value); }
       ));
     } else if (mode == 2) {
-      row->addChild(addSlider(
+      controls->addChild(addSlider(
           horizontalValue,
           [values](double value) { values->first = value; },
           [values, stagePerAxis](double value) {
@@ -551,7 +399,7 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
             stagePerAxis(values->first, values->second);
           }
       ));
-      row->addChild(addSlider(
+      controls->addChild(addSlider(
           verticalValue,
           [values](double value) { values->second = value; },
           [values, stagePerAxis](double value) {
@@ -560,9 +408,9 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
           }
       ));
     }
-
-    body.addChild(std::move(row));
-    body.addChild(ui::separator({}));
+    if (mode != 0) {
+      body.addChild(std::move(controls));
+    }
   };
 
   std::size_t visibleRows = 0;
@@ -583,7 +431,7 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
       if (path == kInputScrollFactor) {
         addScrollFactorRow(*body, *option);
       } else {
-        addOptionRow(*body, *option, meta);
+        addRow(*body, *option, meta);
       }
       ++visibleRows;
     }
@@ -599,7 +447,7 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
       if (additional == nullptr) {
         additional = addPageSection(*page, pillRow, "Additional", "additional", expanded, scale, !searching);
       }
-      addOptionRow(*additional, *option, meta);
+      addRow(*additional, *option, meta);
       ++visibleRows;
     }
   }
@@ -607,60 +455,12 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
 
   if (visibleRows == 0 && m_schemaError.empty()) {
     Flex* empty = addSection(*page, "No input settings", scale);
-    empty->addChild(makeLabel(
-        query.empty() ? "No Input settings were found in the Umbriel schema."
-                      : "No Input settings match \"" + query + "\".",
-        Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
+    const std::string message = !query.empty()
+        ? "No Input settings match \"" + query + "\"."
+        : m_showOverriddenOnly ? "No overridden Input settings."
+                               : "No Input settings were found in the Umbriel schema.";
+    empty->addChild(makeLabel(message, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)));
   }
-
-  Flex* integration = addSection(*page, "Apply", scale);
-  addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-  integration->addChild(makeLabel(
-      "Reset Page removes input.* leaves from the managed file but keeps input.cursor.theme, input.cursor.size, "
-      "and per-device [[input.device]] rules.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto actions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  actions->addChild(ui::button({
-      .text = "Reset Page",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = !m_schema.options.empty() && m_store.loaded(),
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { resetInputPage(); },
-  }));
-  actions->addChild(ui::spacer());
-  actions->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  actions->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
-  integration->addChild(std::move(actions));
 
   (void)renderer;
   return page;

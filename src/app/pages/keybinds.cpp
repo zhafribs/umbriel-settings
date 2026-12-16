@@ -20,39 +20,11 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
 
   const bool searching = !m_searchQuery.empty();
   Flex* pillRow = searching ? nullptr : addPillRow(header, scale);
-  auto& expanded = m_pageExpandedSections[Page::Keybinds];
-  std::vector<const keybinds::Binding*> managedBindings;
-  managedBindings.reserve(m_keybinds.bindings.size());
+  std::vector<const keybinds::Binding*> visibleBindings;
+  visibleBindings.reserve(m_keybinds.bindings.size());
   std::vector<std::string> groups;
   for (const keybinds::Binding& binding : m_keybinds.bindings) {
-    if (m_keybindManagedOnly && !binding.managed) {
-      continue;
-    }
-    managedBindings.push_back(&binding);
-    if (groups.empty() || groups.back() != binding.group) {
-      groups.push_back(binding.group);
-    }
-  }
-
-  std::vector<TabDefinition> tabs{{.id = "all", .label = "All"}};
-  std::vector<std::string> pillIds{"all"};
-  for (const std::string& group : groups) {
-    tabs.push_back({.id = group, .label = group});
-    pillIds.push_back(group);
-  }
-  const std::size_t pillIndex = selectedTabIndex(Page::Keybinds, pillIds);
-  const std::string selectedTab = pillIds[pillIndex];
-  const auto storedTab = m_pageTabs.find(Page::Keybinds);
-  if (storedTab == m_pageTabs.end()
-      || std::ranges::find(pillIds, storedTab->second) == pillIds.end()) {
-    m_pageTabs[Page::Keybinds] = "all";
-  }
-
-  std::vector<const keybinds::Binding*> visibleBindings;
-  visibleBindings.reserve(managedBindings.size());
-  for (const keybinds::Binding* bindingPtr : managedBindings) {
-    const keybinds::Binding& binding = *bindingPtr;
-    if (!searching && selectedTab != "all" && binding.group != selectedTab) {
+    if (m_showOverriddenOnly && !binding.managed) {
       continue;
     }
     if (searching) {
@@ -68,28 +40,15 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
       }
     }
     visibleBindings.push_back(&binding);
+    if (groups.empty() || groups.back() != binding.group) {
+      groups.push_back(binding.group);
+    }
   }
+  const std::string firstGroupKey = groups.empty() ? std::string{} : "group-" + groups.front();
+  auto& expanded = expandedSections(Page::Keybinds, firstGroupKey);
 
-  Flex* summary = addStatusSection(*page, pillRow, "Summary", scale);
-  addStatusRow(*summary, "Active bindings", std::to_string(m_keybinds.bindings.size()), scale);
-  addStatusRow(*summary, "Managed overrides", std::to_string(m_keybinds.managedCount), scale);
-  if (m_keybinds.inactiveCount > 0) {
-    addStatusRow(*summary, "Inactive overrides", std::to_string(m_keybinds.inactiveCount), scale);
-  }
-  if (searching || m_keybindManagedOnly || selectedTab != "all") {
-    addStatusRow(
-        *summary, "Showing",
-        std::to_string(visibleBindings.size()) + " of " + std::to_string(m_keybinds.bindings.size()), scale
-    );
-  }
-  addStatusRow(*summary, "Source", "umbriel config get keybinds --json", scale, true);
-  summary->addChild(makeLabel(
-      "Inherited bindings are read-only in the app; changing one requires editing the file that owns it. "
-      "Managed bindings only take effect for chords that config.toml and later includes do not define.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-
-  Flex* add = addPageSection(*page, pillRow, "Add a keybind", "add-keybind", expanded, scale, !searching);
+  if (!searching) {
+  Flex* add = addSection(*page, "Add a keybind", scale);
   auto addRow = ui::row({
       .align = FlexAlign::Center,
       .gap = Style::spaceSm * scale,
@@ -145,51 +104,7 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
       "recorded here. Mouse and wheel binds remain read-only for now.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
-
-  if (!searching && !groups.empty()) {
-    page->addChild(buildPillRow(tabs, selectedTab, scale, [this](std::string id) {
-      selectTab(Page::Keybinds, std::move(id));
-    }));
   }
-
-  const auto addFooter = [&]() {
-    Flex* integration = addSection(*page, "Apply", scale);
-    addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-    integration->addChild(makeLabel(
-        "Apply writes staged keybind changes to umbriel-settings.toml and reloads Umbriel. Discard drops "
-        "pending keybind edits.",
-        Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    auto actions = ui::row({
-        .align = FlexAlign::Center,
-        .gap = Style::spaceSm * scale,
-        .fillWidth = true,
-    });
-    actions->addChild(ui::spacer());
-    actions->addChild(ui::button({
-        .text = "Discard",
-        .fontSize = Style::fontSizeCaption * scale,
-        .enabled = hasPendingChanges(),
-        .variant = ButtonVariant::Ghost,
-        .minHeight = Style::controlHeightSm * scale,
-        .paddingV = Style::spaceXs * scale,
-        .paddingH = Style::spaceSm * scale,
-        .radius = Style::scaledRadiusMd(scale),
-        .onClick = [this]() { discardChanges(); },
-    }));
-    actions->addChild(ui::button({
-        .text = "Apply",
-        .fontSize = Style::fontSizeCaption * scale,
-        .enabled = hasPendingChanges() && m_store.loaded(),
-        .variant = ButtonVariant::Primary,
-        .minHeight = Style::controlHeightSm * scale,
-        .paddingV = Style::spaceXs * scale,
-        .paddingH = Style::spaceMd * scale,
-        .radius = Style::scaledRadiusMd(scale),
-        .onClick = [this]() { applyChanges(); },
-    }));
-    integration->addChild(std::move(actions));
-  };
 
   if (m_keybinds.bindings.empty()) {
     Flex* empty = addSection(*page, "No bindings", scale);
@@ -197,7 +112,6 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
         m_keybinds.error.empty() ? "No keybinds were returned by Umbriel." : m_keybinds.error,
         Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
-    addFooter();
     return page;
   }
 
@@ -206,15 +120,12 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
     std::string message;
     if (searching) {
       message = "No keybinds match \"" + m_searchQuery + "\".";
-    } else if (selectedTab != "all") {
-      message = "No keybinds in " + selectedTab + ".";
-    } else if (m_keybindManagedOnly) {
-      message = "No managed keybinds yet. Add a new managed binding above, then press Apply.";
+    } else if (m_showOverriddenOnly) {
+      message = "No managed keybinds yet. Add a new binding above, then press Apply.";
     } else {
       message = "No keybinds to show.";
     }
     empty->addChild(makeLabel(message, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)));
-    addFooter();
     return page;
   }
 
@@ -240,6 +151,8 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
         .align = FlexAlign::Center,
         .justify = FlexJustify::Start,
         .gap = Style::spaceSm * scale,
+        .paddingV = 2.0F * scale,
+        .minHeight = Style::controlHeight * scale,
         .fillWidth = true,
     });
 
@@ -262,13 +175,10 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
           "Not active", colorSpecFromRole(ColorRole::ErrorContainer, 0.3F),
           colorSpecFromRole(ColorRole::Error), scale
       ));
-    } else {
+    } else if (binding.managed) {
       titleRow->addChild(makeBadge(
-          binding.managed ? "Override" : "Inherited",
-          binding.managed ? colorSpecFromRole(ColorRole::Primary, 0.16F)
-                          : colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.65F),
-          binding.managed ? colorSpecFromRole(ColorRole::Primary) : colorSpecFromRole(ColorRole::OnSurfaceVariant),
-          scale
+          "Override", colorSpecFromRole(ColorRole::PrimaryContainer),
+          colorSpecFromRole(ColorRole::OnPrimaryContainer), scale
       ));
     }
     if (!binding.keyboardEditable) {
@@ -427,10 +337,8 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
     }
 
     groupBody->addChild(std::move(row));
-    groupBody->addChild(ui::separator({}));
   }
 
-  addFooter();
   (void)renderer;
   return page;
 }

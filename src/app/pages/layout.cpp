@@ -69,29 +69,13 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
     }
   }
 
-  std::unordered_set<std::string>& expanded = m_pageExpandedSections[Page::Layout];
+  const auto& layoutSections = schema_meta::layoutSections();
+  std::unordered_set<std::string>& expanded = expandedSections(
+      Page::Layout, layoutSections.empty() ? std::string_view{} : layoutSections.front().id
+  );
   Flex* pillRow = nullptr;
   if (!searching) {
     pillRow = addPillRow(header, scale);
-  }
-
-  std::size_t managedCount = 0;
-  std::size_t pendingCount = 0;
-  std::size_t inactiveCount = 0;
-  for (const schema::Option* option : layoutLeaves) {
-    if (m_store.contains(option->path)) {
-      ++managedCount;
-    }
-    switch (resolveLayout(*option).origin) {
-    case schema_values::Origin::PendingReset:
-      ++pendingCount;
-      break;
-    case schema_values::Origin::NotActive:
-      ++inactiveCount;
-      break;
-    default:
-      break;
-    }
   }
 
   if (!m_schemaError.empty() || !m_layoutError.empty() || !m_outputError.empty()) {
@@ -123,53 +107,6 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
     ));
     page->addChild(std::move(notice));
   }
-
-  const std::string schemaLabel = m_schemaError.empty()
-      ? (m_schema.version.empty() ? std::string("Loaded") : m_schema.version
-            + (m_schema.revision.empty() ? std::string{} : " · " + m_schema.revision))
-      : std::string("Unavailable");
-  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
-  addStatusRow(*status, "Schema", schemaLabel, scale, true);
-  addStatusRow(
-      *status, "Effective source",
-      m_layoutError.empty() && m_outputError.empty()
-          ? "umbriel config get layout/workspaces/overview/output --json"
-          : (m_layoutError.empty() ? m_outputError : m_layoutError),
-      scale, true
-  );
-  addStatusRow(*status, "Layout leaves", std::to_string(layoutLeaves.size()), scale);
-  addStatusRow(*status, "Managed", std::to_string(managedCount), scale);
-  addStatusRow(*status, "Pending reset", std::to_string(pendingCount), scale);
-  addStatusRow(*status, "Not active", std::to_string(inactiveCount), scale);
-  addStatusRow(*status, "Outputs", std::to_string(m_state.outputs.size()), scale);
-  addStatusRow(*status, "Runtime workspaces", std::to_string(m_workspaces.workspaces.size()), scale);
-  auto statusActions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  statusActions->addChild(ui::spacer());
-  statusActions->addChild(ui::button({
-      .text = "Refresh",
-      .fontSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() {
-        loadSchema();
-        refreshWorkspaces();
-        refreshWorkspaceRules();
-        requestRebuild();
-      },
-  }));
-  status->addChild(std::move(statusActions));
-  status->addChild(makeLabel(
-      "Workspace inventory is managed on Displays. Per-output layout overrides are sparse; runtime "
-      "workspace rows are read-only.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
 
   if (!searching) {
   Flex* runtime = addPageSection(
@@ -292,7 +229,14 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
   ));
   }
 
-  const auto matches = [&query](const schema_meta::FieldMeta& meta, const schema::Option& option) {
+  const auto matches = [this, &query](const schema_meta::FieldMeta& meta, const schema::Option& option) {
+    if (m_showOverriddenOnly) {
+      const bool stored = m_store.contains(option.path)
+          || (option.path.starts_with("output.") && m_outputsStore.contains(option.path));
+      if (!stored) {
+        return false;
+      }
+    }
     if (query.empty()) {
       return true;
     }
@@ -352,108 +296,31 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
     const bool canReset = resolution.origin == schema_values::Origin::Managed
         || resolution.origin == schema_values::Origin::PendingReset
         || resolution.origin == schema_values::Origin::NotActive;
-
-    auto row = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceXs * scale,
-        .paddingV = Style::spaceSm * scale,
-        .fillWidth = true,
-    });
-    auto titleRow = ui::row({
-        .align = FlexAlign::Center,
-        .wrap = true,
-        .gap = Style::spaceXs * scale,
-        .fillWidth = true,
-    });
-    titleRow->addChild(makeLabel(
-        meta.label.empty() ? option.path : meta.label, Style::fontSizeBody * scale,
-        colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
-    ));
-    addOriginBadges(*titleRow, resolution, scale);
-    titleRow->addChild(ui::spacer());
-    if (canReset) {
-      titleRow->addChild(ui::button({
-          .text = "Reset",
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = ButtonVariant::Ghost,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, clearNotice, path = option.path]() {
-                (void)m_store.remove(path);
-                clearNotice();
-                requestRebuild();
-              },
-      }));
-    }
-
-    schema_form::Context context{
+    OptionRowSpec spec{
         .option = option,
-        .value = resolution.hasValue ? &resolution.value : nullptr,
-        .hasValue = resolution.hasValue,
+        .meta = meta,
+        .resolution = resolution,
+        .controlsEnabled = controlsEnabled,
         .managed = m_store.contains(option.path),
-        .enabled = controlsEnabled,
-        .scale = scale,
-        .unit = meta.unit,
+        .canReset = canReset,
+        .advancedDetails = m_showAdvanced,
         .defaultLabel = std::string(defaultLabel),
-        .stage = [stageValue, path = option.path](const nlohmann::json& value) {
-          stageValue(path, value);
-        },
+        .stage = [stageValue, path = option.path](const nlohmann::json& value) { stageValue(path, value); },
         .clear =
             [this, clearNotice, path = option.path]() {
               (void)m_store.remove(path);
               clearNotice();
               requestRebuild();
             },
+        .reset =
+            [this, clearNotice, path = option.path]() {
+              (void)m_store.remove(path);
+              clearNotice();
+              requestRebuild();
+            },
+        .scale = scale,
     };
-    auto control = schema_form::buildControl(context);
-    const bool inlineBool = isInlineBoolOption(option);
-    if (inlineBool) {
-      titleRow->addChild(std::move(control));
-    }
-    row->addChild(std::move(titleRow));
-
-    std::string caption = option.path + "  ·  " + std::string(schema::kindName(option.kind));
-    if (option.min.has_value() && option.max.has_value()) {
-      caption += "  ·  range " + formatNumber(*option.min) + ".." + formatNumber(*option.max);
-    }
-    if (option.hasDefault) {
-      caption += "  ·  default " + option.defaultValue.dump();
-    }
-    if (!option.format.empty()) {
-      caption += "  ·  format " + option.format;
-    }
-    if (!option.values.empty()
-        && (option.kind == schema::Kind::String || option.kind == schema::Kind::EnumOrArray)) {
-      caption += "  ·  values";
-      for (const std::string& value : option.values) {
-        caption += " " + value;
-      }
-    }
-    row->addChild(makeLabel(
-        caption, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    if (!meta.description.empty()) {
-      row->addChild(makeLabel(
-          meta.description, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-      ));
-    }
-
-    if (!inlineBool) {
-      control->setFlexGrow(1.0F);
-      auto controlRow = ui::row({
-          .align = FlexAlign::Center,
-          .gap = Style::spaceSm * scale,
-          .fillWidth = true,
-      });
-      controlRow->addChild(std::move(control));
-      row->addChild(std::move(controlRow));
-    }
-
-    body.addChild(std::move(row));
-    body.addChild(ui::separator({}));
+    addOptionRow(body, std::move(spec));
   };
 
   std::size_t visibleRows = 0;
@@ -551,15 +418,6 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
   Flex* rulesSection = addPageSection(
       *page, pillRow, "Workspace rules", "workspace-rules", expanded, scale, !searching
   );
-  std::size_t inheritedRuleCount = 0;
-  for (const nlohmann::json& rule : m_workspaceRules.effective) {
-    if (!workspace_rules::isManaged(m_workspaceRules, rule)
-        && !workspace_rules::isSavedManaged(m_workspaceRules, rule)) {
-      ++inheritedRuleCount;
-    }
-  }
-  addStatusRow(*rulesSection, "Managed rules", std::to_string(m_workspaceRules.managed.size()), scale);
-  addStatusRow(*rulesSection, "Inherited rules", std::to_string(inheritedRuleCount), scale);
   if (!m_workspaceRulesError.empty()) {
     rulesSection->addChild(makeLabel(
         m_workspaceRulesError, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
@@ -934,9 +792,11 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
       if (!meta.unit.empty()) {
         caption += "  ·  " + meta.unit;
       }
-      field->addChild(makeLabel(
-          caption, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-      ));
+      if (m_showAdvanced) {
+        field->addChild(makeLabel(
+            caption, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+        ));
+      }
       if (!meta.description.empty()) {
         field->addChild(makeLabel(
             meta.description, Style::fontSizeCaption * scale,
@@ -1180,60 +1040,12 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
 
   if (visibleRows == 0 && m_schemaError.empty()) {
     Flex* empty = addSection(*page, "No layout settings", scale);
-    empty->addChild(makeLabel(
-        query.empty() ? "No Layout settings were found in the Umbriel schema."
-                      : "No Layout settings match \"" + query + "\".",
-        Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
+    const std::string message = !query.empty()
+        ? "No Layout settings match \"" + query + "\"."
+        : m_showOverriddenOnly ? "No overridden Layout settings."
+                               : "No Layout settings were found in the Umbriel schema.";
+    empty->addChild(makeLabel(message, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)));
   }
-
-  Flex* integration = addSection(*page, "Apply", scale);
-  addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-  integration->addChild(makeLabel(
-      "Reset Page removes layout.*, workspaces.*, overview.*, managed [[workspace]] rules, and per-output "
-      "layout overrides. Workspace inventory and other output keys are kept, and colors are never edited here.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto actions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  actions->addChild(ui::button({
-      .text = "Reset Page",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = !m_schema.options.empty() && m_store.loaded(),
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { resetLayoutPage(); },
-  }));
-  actions->addChild(ui::spacer());
-  actions->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  actions->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
-  integration->addChild(std::move(actions));
 
   (void)renderer;
   return page;

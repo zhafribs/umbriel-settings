@@ -18,16 +18,9 @@ std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, f
   ));
 
   Flex* pillRow = m_searchQuery.empty() ? addPillRow(header, scale) : nullptr;
-  auto& expandedSections = m_pageExpandedSections[Page::DefaultApps];
+  auto& expandedCategories = expandedSections(Page::DefaultApps, "categories");
   const std::string iconTheme = icons::effectiveTheme(m_iconThemes).theme;
   const std::vector<std::filesystem::path> overrides = mime_apps::desktopSpecificFiles();
-  std::size_t explicitDefaults = 0;
-  for (const auto& [id, choice] : m_defaultApps.loadedChoices) {
-    (void)id;
-    if (choice.has_value()) {
-      ++explicitDefaults;
-    }
-  }
 
   const auto choiceFor = [this](const default_apps::Category& category) {
     if (m_defaultApps.resetRequested) {
@@ -71,39 +64,47 @@ std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, f
     });
   };
 
-  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
-  addStatusRow(*status, "MIME apps file", mime_apps::writablePath().string(), scale, true);
-  addStatusRow(*status, "Desktop entries", std::to_string(m_appCatalog.apps.size()), scale);
-  addStatusRow(*status, "Explicit defaults", std::to_string(explicitDefaults), scale);
-  addStatusRow(*status, "Catalog", m_appsLoaded ? "Loaded" : "Not scanned", scale);
   if (!m_appsError.empty()) {
-    addStatusRow(*status, "Scan", m_appsError, scale, true);
+    auto notice = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+        .padding = Style::spaceMd * scale,
+        .fill = colorSpecFromRole(ColorRole::ErrorContainer, 0.55F),
+        .radius = Style::scaledRadiusMd(scale),
+        .border = colorSpecFromRole(ColorRole::Error, 0.55F),
+        .borderWidth = Style::borderWidth,
+    });
+    notice->addChild(makeLabel(
+        "Application catalog unavailable", Style::fontSizeBody * scale,
+        colorSpecFromRole(ColorRole::OnErrorContainer), FontWeight::Bold
+    ));
+    notice->addChild(makeLabel(
+        m_appsError, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnErrorContainer)
+    ));
+    page->addChild(std::move(notice));
   }
-  for (const std::filesystem::path& path : overrides) {
-    addStatusRow(*status, "Override warning", path.string() + " can shadow the generic file", scale, true);
+  if (!overrides.empty()) {
+    auto warning = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+        .padding = Style::spaceMd * scale,
+        .fill = colorSpecFromRole(ColorRole::Secondary, 0.14F),
+        .radius = Style::scaledRadiusMd(scale),
+        .border = colorSpecFromRole(ColorRole::Secondary, 0.45F),
+        .borderWidth = Style::borderWidth,
+    });
+    warning->addChild(makeLabel(
+        "Desktop-specific mimeapps files take precedence",
+        Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Secondary), FontWeight::Bold
+    ));
+    for (const std::filesystem::path& path : overrides) {
+      warning->addChild(makeLabel(
+          path.string() + " can shadow $XDG_CONFIG_HOME/mimeapps.list", Style::fontSizeCaption * scale,
+          colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    }
+    page->addChild(std::move(warning));
   }
-  status->addChild(makeLabel(
-      "Desktop-specific mimeapps files take precedence over $XDG_CONFIG_HOME/mimeapps.list. This page writes "
-      "only the generic config-home file.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto rescanRow = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  rescanRow->addChild(ui::spacer());
-  rescanRow->addChild(ui::button({
-      .text = "Rescan applications",
-      .fontSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { reloadAppCatalog(); requestRebuild(); },
-  }));
-  status->addChild(std::move(rescanRow));
 
   if (m_appCatalog.apps.empty()) {
     Flex* emptyApps = addSection(*page, "No applications", scale);
@@ -160,7 +161,7 @@ std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, f
   };
 
   std::size_t visibleCategories = 0;
-  Flex* categories = addPageSection(*page, pillRow, "Categories", "categories", expandedSections, scale, m_searchQuery.empty());
+  Flex* categories = addPageSection(*page, pillRow, "Categories", "categories", expandedCategories, scale, m_searchQuery.empty());
   for (const default_apps::Category& category : default_apps::categories()) {
     if (!expanded && !categoryMatches(category)) {
       continue;
@@ -415,54 +416,6 @@ std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, f
     }));
     empty->addChild(std::move(actions));
   }
-
-  Flex* integration = addSection(*page, "Apply", scale);
-  addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
-  integration->addChild(makeLabel(
-      "Reset Page stages removal of every category MIME default from $XDG_CONFIG_HOME/mimeapps.list. "
-      "Lower-precedence files are never edited, so their defaults can show through after reset.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  auto actions = ui::row({
-      .align = FlexAlign::Center,
-      .gap = Style::spaceSm * scale,
-      .fillWidth = true,
-  });
-  actions->addChild(ui::button({
-      .text = "Reset Page",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = true,
-      .variant = ButtonVariant::Outline,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { resetDefaultAppsPage(); },
-  }));
-  actions->addChild(ui::spacer());
-  actions->addChild(ui::button({
-      .text = "Discard",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges(),
-      .variant = ButtonVariant::Ghost,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { discardChanges(); },
-  }));
-  actions->addChild(ui::button({
-      .text = "Apply",
-      .fontSize = Style::fontSizeCaption * scale,
-      .enabled = hasPendingChanges() && m_store.loaded(),
-      .variant = ButtonVariant::Primary,
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceMd * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { applyChanges(); },
-  }));
-  integration->addChild(std::move(actions));
 
   (void)renderer;
   return page;

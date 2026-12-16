@@ -9,8 +9,8 @@
 - Advanced: HDR, bit depth, direct scanout, tearing, and focus at startup
 - A scaled arrangement viewport with draggable monitor rectangles; positions snap when edges align
 - Output sections are written as `[output.<connector>]` overrides in `umbriel-outputs.toml`
-- Reset an individual output or all display overrides; Reset Displays stays in the Summary card
-- A bottom Apply/Discard footer matches the other long pages
+- Reset an individual output or all display overrides; **Reset Displays** lives in the filter row with confirmation
+- Apply and Discard appear in the filter row when changes are pending
 - Refresh re-reads the live output state
 
 Live output-management preview is still later work; dragging updates the managed position values and the normal validated config reload applies them.

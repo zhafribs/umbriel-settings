@@ -14,7 +14,7 @@ std::unique_ptr<Node> SettingsWindow::buildOverview(float scale, Flex& header) {
   ));
 
   Flex* pillRow = addPillRow(header, scale);
-  auto& expanded = m_pageExpandedSections[Page::Overview];
+  auto& expanded = expandedSections(Page::Overview, "environment");
   Flex* environment = addPageSection(*page, pillRow, "Environment", "environment", expanded, scale, true);
   addStatusRow(
       *environment, "Compositor",
