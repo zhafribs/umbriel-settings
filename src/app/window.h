@@ -113,7 +113,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildFilterRow(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildSidebar(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildOverview(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildOverview(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildGeneralPage(Renderer& renderer, float scale);
   [[nodiscard]] std::unique_ptr<Node> buildAppearancePage(Renderer& renderer, float scale);
   [[nodiscard]] std::unique_ptr<Node> buildInputPage(Renderer& renderer, float scale);

@@ -1289,7 +1289,7 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
   } else {
     switch (m_activePage) {
     case Page::Overview:
-      content->addChild(buildOverview(renderer, scale));
+      content->addChild(buildOverview(scale));
       break;
     case Page::General:
       content->addChild(buildGeneralPage(renderer, scale));
@@ -1318,60 +1318,16 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
   return scroll;
 }
 
-std::unique_ptr<Node> SettingsWindow::buildOverview(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildOverview(float scale) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
   addGeneralNotice(*page, scale);
-
-  auto hero = ui::row({
-      .align = FlexAlign::Center,
-      .justify = FlexJustify::Start,
-      .gap = Style::spaceLg * scale,
-      .configure =
-          [scale](Flex& flex) {
-            flex.setCardStyle(scale, 0.4F);
-            flex.setPadding(Style::spaceLg * scale);
-          },
-  });
-
-  auto heroImage = ui::image({
-      .fit = ImageFit::Contain,
-      .width = 104.0F * scale,
-      .height = 104.0F * scale,
-      .configure =
-          [this, &renderer, scale](Image& image) {
-            image.setStyleRadius(22.0F, scale);
-            image.setSourceFile(
-                renderer, m_assets.icon.string(),
-                {.targetSize = static_cast<int>(208.0F * scale), .mipmap = true}
-            );
-          },
-  });
-  hero->addChild(std::move(heroImage));
-
-  auto heroText = ui::column({
-      .align = FlexAlign::Start,
-      .gap = Style::spaceXs * scale,
-      .flexGrow = 1.0F,
-  });
-  heroText->addChild(makeLabel(
-      "One place for the compositor", Style::fontSizeHeader * scale, colorSpecFromRole(ColorRole::OnSurface),
-      FontWeight::Bold
+  page->addChild(buildPageHero(
+      "settings", "Overview", "Compositor state, configuration paths, outputs, and palette", scale
   ));
-  heroText->addChild(makeLabel(
-      "Umbriel Settings is a standalone control center built on the same C++ UI framework as Noctalia "
-      "Settings. It reads Umbriel's live schema, writes only a managed include file, and never edits your "
-      "base configuration without asking.",
-      Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  heroText->addChild(makeBadge(
-      "Managed settings", colorSpecFromRole(ColorRole::Primary, 0.16F), colorSpecFromRole(ColorRole::Primary), scale
-  ));
-  hero->addChild(std::move(heroText));
-  page->addChild(std::move(hero));
 
   Flex* environment = addSection(*page, "Environment", scale);
   addStatusRow(
@@ -1404,13 +1360,15 @@ std::unique_ptr<Node> SettingsWindow::buildOverview(Renderer& renderer, float sc
   addStatusRow(*environment, "Outputs", outputs.empty() ? "No active outputs" : outputs, scale, true);
   addStatusRow(
       *environment, "Palette",
-      m_state.colors.has_value() ? "Following Umbriel's effective [colors]" : "Built-in fallback palette",
+      app::hasNoctaliaPalette() ? "Following Noctalia's palette"
+          : m_state.colors.has_value() ? "Following Umbriel's effective [colors]"
+                                       : "Built-in fallback palette",
       scale
   );
 
   if (m_showAdvanced) {
     Flex* build = addSection(*page, "Build details", scale);
-    addStatusRow(*build, "UI library", "Noctalia noctalia-ui 5.6.0 (vendored)", scale);
+    addStatusRow(*build, "UI library", "Noctalia noctalia-ui 5.8.0 (vendored)", scale);
     addStatusRow(*build, "App ID", "dev.noctalia.UmbrielSettings", scale);
     addStatusRow(*build, "Binary", std::format("umbriel-settings {}", UMBRIEL_SETTINGS_VERSION), scale);
     addStatusRow(*build, "Asset root", m_assets.appRoot.string(), scale, true);

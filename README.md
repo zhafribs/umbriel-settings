@@ -14,7 +14,7 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 ## What is here
 
 - `src/` — standalone Wayland application and settings UI
-- `vendor/noctalia-ui/` — vendored Noctalia `lib/` (MIT), pinned to 5.6.0
+- `vendor/noctalia-ui/` — vendored Noctalia `lib/` (MIT), pinned to 5.8.0 with local patches listed in `VENDORED.md`
 - `assets/` — app icon and desktop entry
 - `nix/` — Nix package and development shell
 - `build-nix.sh` — builds and installs through the user's Nix profile
@@ -27,14 +27,14 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 
 ## Page layout
 
-- Pages use a uniform card hero: a Primary glyph tile, the page title with a Live badge, and the page description.
+- Pages open with a Noctalia-style heading: a Primary glyph beside a Primary, bold title.
 - Boolean toggles are right-aligned on their row title, and the content column is capped at a Noctalia-style maximum width on wide windows.
 - Long settings pages end with an Apply/Discard footer. Displays keeps Reset Displays in its Summary card and does not duplicate it in the footer.
-- **Reload** in the header (or Ctrl+R) re-reads `config.toml`, the managed settings file, live outputs and workspaces, and the icon, cursor, and application catalogs. It refuses while the rule editor or unapplied edits are open, so staged changes are not lost.
+- **Reload** (the header menu button or Ctrl+R) re-reads `config.toml`, the managed settings file, live outputs and workspaces, and the icon, cursor, and application catalogs. It refuses while the rule editor or unapplied edits are open, so staged changes are not lost.
 
 ## Sections and filters
 
-- Appearance, Input, and Layout & Workspaces show a compact jump-pill row directly under the page hero and list every section as a collapsible card. All cards start collapsed; expansion is remembered per page for the session. Clicking a pill expands its card and scrolls it to the top, and clicking a card header toggles it.
+- Appearance, Input, and Layout & Workspaces show a compact jump-pill row directly under the page heading and list every section as a collapsible card. All cards start collapsed; expansion is remembered per page for the session. Clicking a pill expands its card and scrolls it to the top, and clicking a card header toggles it.
 - Hot Corners uses the same collapsible cards without jump pills.
 - Keybinds uses filter pills for All and each action group. Selecting a pill filters the list and the Showing count follows it.
 - Advanced uses category filter pills for All, Animation, Effects & theme, Rules, System, and Other, and keeps its lazy-loading schema cards.

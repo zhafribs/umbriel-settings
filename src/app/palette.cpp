@@ -110,6 +110,8 @@ namespace app {
     }
   }
 
+  bool hasNoctaliaPalette() { return loadNoctaliaPalette().has_value(); }
+
   void installPalette(const umbriel::State& state) {
     Palette palette;
     if (const auto noctalia = loadNoctaliaPalette(); noctalia.has_value()) {
