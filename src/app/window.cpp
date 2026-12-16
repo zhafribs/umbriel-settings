@@ -1244,17 +1244,38 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
   pageColumn->setMaxWidth(kContentMaxWidth * scale);
   content = static_cast<Flex*>(content->addChild(std::move(pageColumn)));
 
+  // Pages with jump pills pin their notice, hero, and pill row above the scroll
+  // so the section shortcuts stay reachable, like Noctalia Settings.
+  const bool pillPage = m_activePage == Page::Appearance || m_activePage == Page::Input
+      || m_activePage == Page::Layout;
+  std::unique_ptr<Node> host;
+  Flex* header = nullptr;
+  if (pillPage) {
+    auto column = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceMd * scale,
+        .flexGrow = 1.0F,
+    });
+    column->setMaxWidth(kContentMaxWidth * scale);
+    header = static_cast<Flex*>(column->addChild(ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceMd * scale,
+    })));
+    column->addChild(std::move(scroll));
+    host = std::move(column);
+  }
+
   if (isContentSearchPage(m_activePage)) {
     // Content-search pages filter their own rows while the search field is active.
     switch (m_activePage) {
     case Page::Appearance:
-      content->addChild(buildAppearancePage(renderer, scale));
+      content->addChild(buildAppearancePage(renderer, scale, *header));
       break;
     case Page::Input:
-      content->addChild(buildInputPage(renderer, scale));
+      content->addChild(buildInputPage(renderer, scale, *header));
       break;
     case Page::Layout:
-      content->addChild(buildLayoutPage(renderer, scale));
+      content->addChild(buildLayoutPage(renderer, scale, *header));
       break;
     case Page::WindowRules:
       content->addChild(buildWindowRulesPage(renderer, scale));
@@ -1315,7 +1336,7 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
     }
   }
 
-  return scroll;
+  return host != nullptr ? std::move(host) : std::move(scroll);
 }
 
 std::unique_ptr<Node> SettingsWindow::buildOverview(float scale) {
@@ -2712,15 +2733,15 @@ void SettingsWindow::deleteKeybind(std::string_view chord) {
   requestRebuild();
 }
 
-std::unique_ptr<Node> SettingsWindow::buildAppearancePage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildAppearancePage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "palette", "Appearance",
       "Window frame, blur, shadows, title bars, and tab bars are edited through Umbriel's runtime schema. "
       "Theme-owned colors are read from the active Umbriel theme and are not edited here.",
@@ -2746,7 +2767,7 @@ std::unique_ptr<Node> SettingsWindow::buildAppearancePage(Renderer& renderer, fl
   std::unordered_set<std::string>& expanded = m_pageExpandedSections[Page::Appearance];
   Flex* pillRow = nullptr;
   if (!searching) {
-    pillRow = addPillRow(*page, scale);
+    pillRow = addPillRow(header, scale);
   }
 
   const bool controlsEnabled =
@@ -3101,15 +3122,15 @@ std::unique_ptr<Node> SettingsWindow::buildAppearancePage(Renderer& renderer, fl
   return page;
 }
 
-std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "keyboard", "Input",
       "Keyboard, pointer, touchpad, tablet, touch, and cursor behavior come from Umbriel's runtime schema. "
       "Cursor theme and size live on the Cursors page; per-device overrides stay file-managed.",
@@ -3167,7 +3188,7 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
   std::unordered_set<std::string>& expanded = m_pageExpandedSections[Page::Input];
   Flex* pillRow = nullptr;
   if (!searching) {
-    pillRow = addPillRow(*page, scale);
+    pillRow = addPillRow(header, scale);
   }
 
   std::size_t inputLeafCount = 0;
@@ -3765,15 +3786,15 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
   return page;
 }
 
-std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "layout", "Layout & Workspaces",
       "Global layout, scrolling, master, tabs, struts, and overview settings come from Umbriel's runtime "
       "schema. Workspace inventory is managed on Displays; workspace rules are managed below. Colors are "
@@ -3835,7 +3856,7 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
   std::unordered_set<std::string>& expanded = m_pageExpandedSections[Page::Layout];
   Flex* pillRow = nullptr;
   if (!searching) {
-    pillRow = addPillRow(*page, scale);
+    pillRow = addPillRow(header, scale);
   }
 
   std::size_t managedCount = 0;

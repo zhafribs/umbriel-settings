@@ -115,9 +115,11 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float scale);
   [[nodiscard]] std::unique_ptr<Node> buildOverview(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildGeneralPage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildAppearancePage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildInputPage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildLayoutPage(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildAppearancePage(
+      Renderer& renderer, float scale, Flex& header
+  );
+  [[nodiscard]] std::unique_ptr<Node> buildInputPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildLayoutPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRulesPage(Renderer& renderer, float scale);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRuleEditor(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRulePicker(float scale);

@@ -34,7 +34,7 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 
 ## Sections and filters
 
-- Appearance, Input, and Layout & Workspaces show a compact jump-pill row directly under the page heading and list every section as a collapsible card. All cards start collapsed; expansion is remembered per page for the session. Clicking a pill expands its card and scrolls it to the top, and clicking a card header toggles it.
+- Appearance, Input, and Layout & Workspaces pin the page heading and a compact jump-pill row above the scrolling sections, so the shortcuts stay reachable. Sections are collapsible cards that start collapsed; expansion is remembered per page for the session. Clicking a pill expands its card and scrolls it to the top, and clicking a card header toggles it.
 - Hot Corners uses the same collapsible cards without jump pills.
 - Keybinds uses filter pills for All and each action group. Selecting a pill filters the list and the Showing count follows it.
 - Advanced uses category filter pills for All, Animation, Effects & theme, Rules, System, and Other, and keeps its lazy-loading schema cards.
