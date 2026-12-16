@@ -16,6 +16,7 @@
 #include "ui/controls/scroll_view.h"
 #include "ui/controls/segmented.h"
 #include "ui/controls/select.h"
+#include "ui/controls/selectable_label.h"
 #include "ui/controls/separator.h"
 #include "ui/controls/slider.h"
 #include "ui/controls/spacer.h"
@@ -241,6 +242,12 @@ namespace ui {
     std::optional<bool> visible = std::nullopt;
     std::optional<bool> participatesInLayout = std::nullopt;
     std::function<void(Label&)> configure = nullptr;
+  };
+
+  // `label` configures the inner Label; its node props (size, flexGrow, visibility) apply to the SelectableLabel.
+  struct SelectableLabelProps {
+    SelectableLabel** out = nullptr;
+    LabelProps label;
   };
 
   struct BoxProps {
@@ -538,8 +545,6 @@ namespace ui {
     std::optional<std::string> unsetPlaceholder = std::nullopt;
     std::optional<std::string> recordingPlaceholder = std::nullopt;
     std::optional<ModifierPolicy> modifierPolicy = std::nullopt;
-    std::optional<bool> allowSuper = std::nullopt;
-    std::optional<bool> escapeCancels = std::nullopt;
     std::optional<float> width = std::nullopt;
     std::optional<float> height = std::nullopt;
     std::optional<float> flexGrow = std::nullopt;
@@ -547,7 +552,6 @@ namespace ui {
     std::optional<bool> visible = std::nullopt;
     std::optional<bool> participatesInLayout = std::nullopt;
     std::function<void(KeyChord)> onCommit = nullptr;
-    std::function<void(bool)> onRecordingChanged = nullptr;
     std::function<void(KeybindRejection)> onReject = nullptr;
     std::function<void(KeybindRecorder&)> configure = nullptr;
   };
@@ -591,6 +595,7 @@ namespace ui {
   [[nodiscard]] std::unique_ptr<InputArea> inputArea(InputAreaProps props = {});
   [[nodiscard]] std::unique_ptr<Button> button(ButtonProps props);
   [[nodiscard]] std::unique_ptr<Label> label(LabelProps props);
+  [[nodiscard]] std::unique_ptr<SelectableLabel> selectableLabel(SelectableLabelProps props);
   [[nodiscard]] std::unique_ptr<Node> node(NodeProps props = {});
   [[nodiscard]] std::unique_ptr<Box> box(BoxProps props = {});
   [[nodiscard]] std::unique_ptr<Glyph> glyph(GlyphProps props = {});
@@ -637,10 +642,5 @@ namespace ui {
     (container->addChild(std::forward<Children>(children)), ...);
     return container;
   }
-
-  // Fallback for keybind recorders created without an onReject handler. Hosts that
-  // surface rejections (the shell notifies) install it once at startup; recorders
-  // with their own onReject never call it.
-  void setDefaultKeybindRejectionHandler(std::function<void(KeybindRejection)> handler);
 
 } // namespace ui

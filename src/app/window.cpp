@@ -1207,8 +1207,9 @@ std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
         .glyph = std::string(info.glyph),
         .fontSize = Style::fontSizeCaption * scale,
         .glyphSize = Style::fontSizeBody * scale,
+        .selected = selected,
         .contentAlign = ButtonContentAlign::Start,
-        .variant = selected ? ButtonVariant::TabActive : ButtonVariant::Tab,
+        .variant = ButtonVariant::Tab,
         .minHeight = Style::controlHeightSm * scale,
         .paddingTop = Style::spaceXs * scale,
         .paddingRight = Style::spaceMd * scale,
@@ -7169,11 +7170,8 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
       .unsetPlaceholder = "Record chord",
       .recordingPlaceholder = "Press keys…",
       .modifierPolicy = ModifierPolicy::Optional,
-      .allowSuper = true,
-      .escapeCancels = true,
       .width = 190.0F * scale,
       .onCommit = [this](KeyChord chord) { m_newKeybindChord = chord; },
-      .onRecordingChanged = [this](bool recording) { setKeybindRecording(recording); },
       .onReject = [this](KeybindRejection reason) {
         m_keybindNotice = reason == KeybindRejection::Modifier
             ? "That chord uses a modifier the recorder cannot capture here."
@@ -7181,6 +7179,12 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
         m_keybindNoticeError = true;
         requestRebuild();
       },
+      .configure =
+          [this](KeybindRecorder& recorder) {
+            recorder.setAllowSuper(true);
+            recorder.setEscapeCancels(true);
+            recorder.setOnRecordingChanged([this](bool recording) { setKeybindRecording(recording); });
+          },
   }));
   addRow->addChild(ui::input({
       .out = &m_keybindActionInput,
@@ -7382,19 +7386,22 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
           .unsetPlaceholder = "Rebind",
           .recordingPlaceholder = "Press keys…",
           .modifierPolicy = ModifierPolicy::Optional,
-          .allowSuper = true,
-          .escapeCancels = true,
           .width = 180.0F * scale,
           .onCommit =
               [this, binding](KeyChord value) {
                 commitKeybindChord(binding, keybinds::formatChord(value, m_keybindModKey));
               },
-          .onRecordingChanged = [this](bool recording) { setKeybindRecording(recording); },
           .onReject = [this](KeybindRejection) {
             m_keybindNotice = "That chord cannot be captured as a global keybind.";
             m_keybindNoticeError = true;
             requestRebuild();
           },
+          .configure =
+              [this](KeybindRecorder& recorder) {
+                recorder.setAllowSuper(true);
+                recorder.setEscapeCancels(true);
+                recorder.setOnRecordingChanged([this](bool recording) { setKeybindRecording(recording); });
+              },
       }));
     } else {
       top->addChild(makeBadge(
