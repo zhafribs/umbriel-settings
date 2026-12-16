@@ -109,7 +109,7 @@ private:
   void requestRebuild();
   void rebuildContent(Renderer& renderer);
 
-  [[nodiscard]] std::unique_ptr<Node> buildHeader(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildHeader(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildFilterRow(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildSidebar(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float scale);

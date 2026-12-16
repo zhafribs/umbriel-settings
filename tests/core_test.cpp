@@ -1,3 +1,4 @@
+#include "app/palette.h"
 #include "core/apply.h"
 #include "core/command.h"
 #include "core/file_io.h"
@@ -317,6 +318,38 @@ namespace {
     expect(!store.contains("keybinds.Super+Q"), "managed keybind can be removed");
   }
 
+  void testNoctaliaPalette() {
+    std::string json = "{";
+    bool first = true;
+    for (const ColorRoleToken& entry : kColorRoleTokens) {
+      json += first ? "" : ",";
+      first = false;
+      json += "\"" + std::string(entry.token) + "\":\"#112233\"";
+    }
+    json += "}";
+    const auto parsed = app::parseNoctaliaPalette(json);
+    expect(parsed.has_value(), "complete Noctalia palette parses");
+    if (parsed.has_value()) {
+      const Color expected = hex("#112233");
+      for (const Color Palette::* field : {
+               &Palette::primary,
+               &Palette::onPrimary,
+               &Palette::tertiaryContainer,
+               &Palette::surface,
+               &Palette::surfaceContainerHighest,
+               &Palette::outlineVariant,
+               &Palette::hover,
+               &Palette::onHover,
+           }) {
+        expect((*parsed).*field == expected, "palette role matches JSON token");
+      }
+    }
+    std::string missing = json;
+    missing.erase(missing.find(",\"on_hover\""));
+    expect(!app::parseNoctaliaPalette(missing).has_value(), "incomplete palette is rejected");
+    expect(!app::parseNoctaliaPalette("not json").has_value(), "invalid palette JSON is rejected");
+  }
+
   void testApply(const std::filesystem::path& directory) {
     if (!command::exists("umbriel")) {
       std::cerr << "SKIP: apply test (umbriel is not on PATH)\n";
@@ -360,6 +393,7 @@ int main() {
   testKeybindSyntax();
   testKeybindShadowing();
   testKeybindStore(root);
+  testNoctaliaPalette();
   testApplySplit(root);
   testApply(root);
 

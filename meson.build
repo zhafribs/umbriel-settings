@@ -138,6 +138,8 @@ if build_tests
     'umbriel-settings-core-test',
     files(
       'tests/core_test.cpp',
+      'src/app/palette.cpp',
+      'src/core/umbriel.cpp',
       'src/core/apply.cpp',
       'src/core/command.cpp',
       'src/core/file_io.cpp',

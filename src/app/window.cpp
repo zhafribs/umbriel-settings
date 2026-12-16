@@ -59,7 +59,7 @@ namespace {
   constexpr float kWindowHeight = 700.0F;
   constexpr float kWindowMinWidth = 860.0F;
   constexpr float kWindowMinHeight = 520.0F;
-  constexpr float kSidebarWidth = 218.0F;
+  constexpr float kSidebarWidth = 200.0F;
   constexpr float kContentMaxWidth = 1120.0F;
   constexpr float kCanvasWidth = 600.0F;
   constexpr float kCanvasHeight = 250.0F;
@@ -237,64 +237,21 @@ namespace {
   }
 
   std::unique_ptr<Flex> buildPageHero(
-      std::string_view glyph, std::string_view title, std::string_view description, float scale
+      std::string_view glyph, std::string_view title, std::string_view /*description*/, float scale
   ) {
-    auto hero = ui::column({
-        .align = FlexAlign::Start,
-        .gap = Style::spaceXs * scale,
-        .fillWidth = true,
-        .configure =
-            [scale](Flex& flex) {
-              flex.setCardStyle(scale, 0.46F);
-              flex.setPadding(Style::spaceLg * scale);
-            },
-    });
-
-    auto row = ui::row({
-        .align = FlexAlign::Center,
-        .gap = Style::spaceMd * scale,
-        .fillWidth = true,
-    });
-    row->addChild(ui::row(
+    return ui::row(
         {
             .align = FlexAlign::Center,
-            .justify = FlexJustify::Center,
-            .fill = colorSpecFromRole(ColorRole::Primary, 0.14F),
-            .radius = Style::scaledRadiusMd(scale),
-            .width = 48.0F * scale,
-            .height = 48.0F * scale,
+            .gap = Style::spaceSm * scale,
+            .fillWidth = true,
         },
         ui::glyph({
             .glyph = std::string(glyph),
-            .glyphSize = 26.0F * scale,
+            .glyphSize = Style::fontSizeHeader * scale,
             .color = colorSpecFromRole(ColorRole::Primary),
-        })
-    ));
-
-    auto text = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceXs * scale,
-        .flexGrow = 1.0F,
-    });
-    auto titleRow = ui::row({
-        .align = FlexAlign::Center,
-        .wrap = true,
-        .gap = Style::spaceXs * scale,
-        .fillWidth = true,
-    });
-    titleRow->addChild(makeLabel(
-        title, Style::fontSizeHeader * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
-    ));
-    titleRow->addChild(makeBadge(
-        "Live", colorSpecFromRole(ColorRole::Primary, 0.16F), colorSpecFromRole(ColorRole::Primary), scale
-    ));
-    text->addChild(std::move(titleRow));
-    text->addChild(makeLabel(
-        description, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    row->addChild(std::move(text));
-    hero->addChild(std::move(row));
-    return hero;
+        }),
+        makeLabel(title, Style::fontSizeHeader * scale, colorSpecFromRole(ColorRole::Primary), FontWeight::Bold)
+    );
   }
 
   struct TabDefinition {
@@ -409,8 +366,8 @@ namespace {
         .gap = Style::spaceSm * scale,
         .configure =
             [scale](Flex& flex) {
-              flex.setCardStyle(scale, 0.42F);
-              flex.setPadding(Style::cardPadding * scale);
+              flex.setCardStyle(scale, 0.4F);
+              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
             },
     });
     card->addChild(makeLabel(title, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold));
@@ -451,8 +408,8 @@ namespace {
         .gap = Style::spaceSm * scale,
         .configure =
             [scale](Flex& flex) {
-              flex.setCardStyle(scale, 0.42F);
-              flex.setPadding(Style::cardPadding * scale);
+              flex.setCardStyle(scale, 0.4F);
+              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
             },
     });
 
@@ -970,7 +927,7 @@ void SettingsWindow::buildScene(float width, float height) {
       .width = width,
       .height = height,
   });
-  main->addChild(buildHeader(renderer, scale));
+  main->addChild(buildHeader(scale));
   main->addChild(buildFilterRow(scale));
 
   auto body = ui::row({
@@ -1002,63 +959,45 @@ void SettingsWindow::buildScene(float width, float height) {
   m_focusSearchOnRebuild = false;
 }
 
-std::unique_ptr<Node> SettingsWindow::buildHeader(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildHeader(float scale) {
   auto header = ui::row({
       .align = FlexAlign::Center,
-      .justify = FlexJustify::Start,
-      .gap = Style::spaceMd * scale,
+      .justify = FlexJustify::SpaceBetween,
+      .gap = Style::spaceSm * scale,
       .fillWidth = true,
   });
 
-  auto logo = ui::image({
-      .fit = ImageFit::Contain,
-      .width = 42.0F * scale,
-      .height = 42.0F * scale,
-      .configure =
-          [this, &renderer, scale](Image& image) {
-            image.setStyleRadius(10.0F, scale);
-            image.setSourceFile(
-                renderer, m_assets.icon.string(),
-                {.targetSize = static_cast<int>(84.0F * scale), .mipmap = true}
-            );
-          },
-  });
-  header->addChild(std::move(logo));
-
-  auto titles = ui::column({
-      .align = FlexAlign::Start,
-      .gap = 0.0F,
-  });
-  titles->addChild(makeLabel("Umbriel Settings", Style::fontSizeHeader * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold));
-  titles->addChild(makeLabel(
-      "A standalone control center for the Umbriel compositor", Style::fontSizeCaption * scale,
-      colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  header->addChild(std::move(titles));
-  header->addChild(ui::spacer());
-  header->addChild(ui::button({
-      .text = "Reload",
-      .glyph = "refresh",
-      .fontSize = Style::fontSizeCaption * scale,
-      .glyphSize = Style::fontSizeCaption * scale,
-      .variant = ButtonVariant::Ghost,
-      .tooltip = "Reload config.toml and the managed settings from disk (Ctrl+R)",
-      .minHeight = Style::controlHeightSm * scale,
-      .paddingV = Style::spaceXs * scale,
-      .paddingH = Style::spaceSm * scale,
-      .radius = Style::scaledRadiusMd(scale),
-      .onClick = [this]() { reloadConfiguration(); },
+  header->addChild(ui::label({
+      .text = "Settings",
+      .fontSize = Style::fontSizeTitle * scale,
+      .fontWeight = FontWeight::Bold,
+      .color = colorSpecFromRole(ColorRole::OnSurface),
+      .flexGrow = 1.0F,
   }));
   header->addChild(ui::button({
-      .glyph = "x",
-      .glyphSize = 18.0F * scale,
+      .glyph = "more-vertical",
+      .glyphSize = Style::fontSizeBody * scale,
       .variant = ButtonVariant::Ghost,
-      .tooltip = "Close",
-      .minWidth = Style::controlHeight * scale,
-      .minHeight = Style::controlHeight * scale,
+      .tooltip = "Reload config.toml and the managed settings from disk (Ctrl+R)",
+      .minWidth = Style::controlHeightSm * scale,
+      .minHeight = Style::controlHeightSm * scale,
       .padding = Style::spaceXs * scale,
-      .radius = Style::scaledRadiusMd(scale),
+      .styleRadius = Style::radiusMd,
+      .styleRadiusScale = scale,
+      .onClick = [this]() { reloadConfiguration(); },
+      .configure = [](Button& button) { button.setTabStop(false); },
+  }));
+  header->addChild(ui::button({
+      .glyph = "close",
+      .glyphSize = Style::fontSizeBody * scale,
+      .variant = ButtonVariant::Default,
+      .minWidth = Style::controlHeightSm * scale,
+      .minHeight = Style::controlHeightSm * scale,
+      .padding = Style::spaceXs * scale,
+      .styleRadius = Style::radiusMd,
+      .styleRadiusScale = scale,
       .onClick = [this]() { close(); },
+      .configure = [](Button& button) { button.setTabStop(false); },
   }));
 
   return header;
@@ -1091,7 +1030,7 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
       .controlHeight = Style::controlHeight * scale,
       .horizontalPadding = Style::spaceSm * scale,
       .clearButtonEnabled = true,
-      .width = 330.0F * scale,
+      .width = 320.0F * scale,
       .height = Style::controlHeight * scale,
       .onChange =
           [this](const std::string& value) {
@@ -1175,8 +1114,9 @@ std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
       .scrollbarVisible = true,
       .viewportPaddingH = 0.0F,
       .viewportPaddingV = 0.0F,
-      .fill = colorSpecFromRole(ColorRole::SurfaceContainerLow, 0.32F),
-      .radius = Style::scaledRadiusXl(scale),
+      .fill = colorSpecFromRole(ColorRole::Surface),
+      .styleRadius = Style::radiusXl,
+      .styleRadiusScale = scale,
       .minWidth = kSidebarWidth * scale,
       .fillHeight = true,
       .width = kSidebarWidth * scale,
@@ -1188,10 +1128,6 @@ std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
   nav->setAlign(FlexAlign::Stretch);
   nav->setGap(2.0F * scale);
   nav->setPadding(6.0F * scale);
-
-  nav->addChild(makeLabel(
-      "SETTINGS", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant), FontWeight::Bold
-  ));
 
   const bool filteringContent = isContentSearchPage(m_activePage) && !m_searchQuery.empty();
   std::size_t visible = 0;
@@ -1206,20 +1142,19 @@ std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
         .text = std::string(info.title),
         .glyph = std::string(info.glyph),
         .fontSize = Style::fontSizeCaption * scale,
-        .glyphSize = Style::fontSizeBody * scale,
+        .glyphSize = 18.0F * scale,
         .selected = selected,
         .contentAlign = ButtonContentAlign::Start,
         .variant = ButtonVariant::Tab,
         .minHeight = Style::controlHeightSm * scale,
-        .paddingTop = Style::spaceXs * scale,
-        .paddingRight = Style::spaceMd * scale,
-        .paddingBottom = Style::spaceXs * scale,
-        .paddingLeft = Style::spaceSm * scale,
-        .gap = Style::spaceSm * scale,
-        .radius = Style::scaledRadiusMd(scale),
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = 10.0F * scale,
+        .gap = 6.0F * scale,
+        .styleRadius = Style::radiusMd,
+        .styleRadiusScale = scale,
         .onClick = [this, page]() { selectPage(page, true); },
-        .configure = [selected](Button& button) {
-          if (selected && button.label() != nullptr) {
+        .configure = [](Button& button) {
+          if (button.label() != nullptr) {
             button.label()->setFontWeight(FontWeight::Bold);
           }
           button.setTabStop(false);
@@ -1234,21 +1169,6 @@ std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
         .padding = Style::spaceSm * scale,
     }, makeLabel("No settings match", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant))));
   }
-
-  nav->addChild(ui::spacer());
-  auto footer = ui::column({
-      .align = FlexAlign::Start,
-      .gap = 2.0F * scale,
-      .padding = Style::spaceSm * scale,
-  });
-  footer->addChild(makeLabel(
-      "Managed settings", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant), FontWeight::Bold
-  ));
-  footer->addChild(makeLabel(
-      hasPendingChanges() ? "Unapplied edits — review and Apply." : "Changes validate before writing.",
-      Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
-  nav->addChild(std::move(footer));
 
   return sidebar;
 }
@@ -1412,7 +1332,7 @@ std::unique_ptr<Node> SettingsWindow::buildOverview(Renderer& renderer, float sc
       .gap = Style::spaceLg * scale,
       .configure =
           [scale](Flex& flex) {
-            flex.setCardStyle(scale, 0.48F);
+            flex.setCardStyle(scale, 0.4F);
             flex.setPadding(Style::spaceLg * scale);
           },
   });
@@ -9330,8 +9250,8 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         .gap = Style::spaceSm * scale,
         .configure =
             [scale](Flex& flex) {
-              flex.setCardStyle(scale, 0.42F);
-              flex.setPadding(Style::cardPadding * scale);
+              flex.setCardStyle(scale, 0.4F);
+              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
             },
     });
     auto heading = ui::row({
@@ -10244,8 +10164,8 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
         .gap = Style::spaceSm * scale,
         .configure =
             [scale](Flex& flex) {
-              flex.setCardStyle(scale, 0.42F);
-              flex.setPadding(Style::cardPadding * scale);
+              flex.setCardStyle(scale, 0.4F);
+              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
             },
     });
 
@@ -10505,8 +10425,8 @@ std::unique_ptr<Node> SettingsWindow::buildSearchResults(float scale) {
         .gap = Style::spaceXs * scale,
         .configure =
             [scale](Flex& flex) {
-              flex.setCardStyle(scale, 0.38F);
-              flex.setPadding(Style::spaceMd * scale);
+              flex.setCardStyle(scale, 0.4F);
+              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
             },
     });
     auto row = ui::row({
