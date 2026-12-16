@@ -1,0 +1,391 @@
+#include "app/window_internal.h"
+
+using namespace settings_ui;
+
+std::unique_ptr<Node> SettingsWindow::buildHeader(float scale) {
+  auto header = ui::row({
+      .align = FlexAlign::Center,
+      .justify = FlexJustify::SpaceBetween,
+      .gap = Style::spaceSm * scale,
+      .fillWidth = true,
+  });
+
+  header->addChild(ui::label({
+      .text = "Settings",
+      .fontSize = Style::fontSizeTitle * scale,
+      .fontWeight = FontWeight::Bold,
+      .color = colorSpecFromRole(ColorRole::OnSurface),
+      .flexGrow = 1.0F,
+  }));
+  header->addChild(ui::button({
+      .glyph = "more-vertical",
+      .glyphSize = Style::fontSizeBody * scale,
+      .variant = ButtonVariant::Ghost,
+      .tooltip = "Reload config.toml and the managed settings from disk (Ctrl+R)",
+      .minWidth = Style::controlHeightSm * scale,
+      .minHeight = Style::controlHeightSm * scale,
+      .padding = Style::spaceXs * scale,
+      .styleRadius = Style::radiusMd,
+      .styleRadiusScale = scale,
+      .onClick = [this]() { reloadConfiguration(); },
+      .configure = [](Button& button) { button.setTabStop(false); },
+  }));
+  header->addChild(ui::button({
+      .glyph = "close",
+      .glyphSize = Style::fontSizeBody * scale,
+      .variant = ButtonVariant::Default,
+      .minWidth = Style::controlHeightSm * scale,
+      .minHeight = Style::controlHeightSm * scale,
+      .padding = Style::spaceXs * scale,
+      .styleRadius = Style::radiusMd,
+      .styleRadiusScale = scale,
+      .onClick = [this]() { close(); },
+      .configure = [](Button& button) { button.setTabStop(false); },
+  }));
+
+  return header;
+}
+
+
+std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
+  auto filters = ui::row({
+      .align = FlexAlign::Center,
+      .justify = FlexJustify::Start,
+      .gap = Style::spaceMd * scale,
+      .fillWidth = true,
+  });
+
+  const std::string placeholder = m_activePage == Page::Appearance ? "Search appearance…"
+      : m_activePage == Page::Input                               ? "Search input…"
+      : m_activePage == Page::Layout                              ? "Search layout…"
+      : m_activePage == Page::WindowRules                         ? "Search window rules…"
+      : m_activePage == Page::Keybinds                            ? "Search keybinds…"
+      : m_activePage == Page::Icons                               ? "Search icon themes…"
+      : m_activePage == Page::Cursors                             ? "Search cursor themes…"
+      : m_activePage == Page::HotCorners                          ? "Search hot corners…"
+      : m_activePage == Page::DefaultApps                         ? "Search default apps…"
+      : m_activePage == Page::Advanced                            ? "Search all settings…"
+                                                                  : "Search pages…";
+  filters->addChild(ui::input({
+      .out = &m_searchInput,
+      .value = m_searchQuery,
+      .placeholder = placeholder,
+      .fontSize = Style::fontSizeBody * scale,
+      .controlHeight = Style::controlHeight * scale,
+      .horizontalPadding = Style::spaceSm * scale,
+      .clearButtonEnabled = true,
+      .width = 320.0F * scale,
+      .height = Style::controlHeight * scale,
+      .onChange =
+          [this](const std::string& value) {
+            if (m_searchQuery != value) {
+              m_contentScrollState.offset = 0.0F;
+            }
+            m_restoreSearchCaret = m_searchInput != nullptr;
+            if (m_searchInput != nullptr) {
+              const std::int32_t raw = m_searchInput->textInputState().cursor;
+              const std::size_t caret = static_cast<std::size_t>(std::max<std::int32_t>(raw, 0));
+              m_searchCaret = std::min({caret, m_searchInput->value().size(), value.size()});
+            }
+            m_searchQuery = value;
+            m_focusSearchOnRebuild = true;
+            m_surface->requestLayout();
+            requestRebuild();
+          },
+  }));
+
+  filters->addChild(ui::spacer());
+
+  if (m_activePage != Page::Advanced) {
+    filters->addChild(makeLabel(
+        "Advanced", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    filters->addChild(ui::toggle({
+        .checked = m_showAdvanced,
+        .scale = scale,
+        .onChange =
+            [this](bool value) {
+              m_showAdvanced = value;
+              requestRebuild();
+            },
+    }));
+  }
+
+  if (m_activePage == Page::Keybinds) {
+    filters->addChild(makeLabel(
+        "Managed only", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    filters->addChild(ui::toggle({
+        .checked = m_keybindManagedOnly,
+        .scale = scale,
+        .onChange =
+            [this](bool value) {
+              m_keybindManagedOnly = value;
+              requestRebuild();
+            },
+    }));
+  }
+
+  filters->addChild(ui::button({
+      .text = "Discard",
+      .fontSize = Style::fontSizeCaption * scale,
+      .enabled = hasPendingChanges(),
+      .variant = ButtonVariant::Ghost,
+      .minHeight = Style::controlHeightSm * scale,
+      .paddingV = Style::spaceXs * scale,
+      .paddingH = Style::spaceSm * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .onClick = [this]() { discardChanges(); },
+  }));
+  filters->addChild(ui::button({
+      .text = "Apply",
+      .fontSize = Style::fontSizeCaption * scale,
+      .enabled = hasPendingChanges() && m_store.loaded(),
+      .variant = ButtonVariant::Primary,
+      .minHeight = Style::controlHeightSm * scale,
+      .paddingV = Style::spaceXs * scale,
+      .paddingH = Style::spaceMd * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .onClick = [this]() { applyChanges(); },
+  }));
+
+  return filters;
+}
+
+
+std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
+  auto sidebar = ui::scrollView({
+      .state = &m_sidebarScrollState,
+      .scrollbarVisible = true,
+      .viewportPaddingH = 0.0F,
+      .viewportPaddingV = 0.0F,
+      .fill = colorSpecFromRole(ColorRole::Surface),
+      .styleRadius = Style::radiusXl,
+      .styleRadiusScale = scale,
+      .minWidth = kSidebarWidth * scale,
+      .fillHeight = true,
+      .width = kSidebarWidth * scale,
+      .configure = [](ScrollView& view) { view.clearBorder(); },
+  });
+
+  auto* nav = sidebar->content();
+  nav->setDirection(FlexDirection::Vertical);
+  nav->setAlign(FlexAlign::Stretch);
+  nav->setGap(2.0F * scale);
+  nav->setPadding(6.0F * scale);
+
+  const bool filteringContent = isContentSearchPage(m_activePage) && !m_searchQuery.empty();
+  std::size_t visible = 0;
+  for (const Page page : allPages()) {
+    const PageInfo& info = pageInfo(page);
+    if (!filteringContent && !pageMatchesSearch(info)) {
+      continue;
+    }
+    ++visible;
+    const bool selected = (m_searchQuery.empty() || filteringContent) && m_activePage == page;
+    nav->addChild(ui::button({
+        .text = std::string(info.title),
+        .glyph = std::string(info.glyph),
+        .fontSize = Style::fontSizeCaption * scale,
+        .glyphSize = 18.0F * scale,
+        .selected = selected,
+        .contentAlign = ButtonContentAlign::Start,
+        .variant = ButtonVariant::Tab,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = 10.0F * scale,
+        .gap = 6.0F * scale,
+        .styleRadius = Style::radiusMd,
+        .styleRadiusScale = scale,
+        .onClick = [this, page]() { selectPage(page, true); },
+        .configure = [](Button& button) {
+          if (button.label() != nullptr) {
+            button.label()->setFontWeight(FontWeight::Bold);
+          }
+          button.setTabStop(false);
+        },
+    }));
+  }
+
+  if (visible == 0) {
+    nav->addChild(ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+        .padding = Style::spaceSm * scale,
+    }, makeLabel("No settings match", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant))));
+  }
+
+  return sidebar;
+}
+
+
+bool SettingsWindow::pageMatchesSearch(const PageInfo& info) const {
+  if (m_searchQuery.empty()) {
+    return true;
+  }
+  return StringUtils::containsInsensitive(info.title, m_searchQuery)
+      || StringUtils::containsInsensitive(info.description, m_searchQuery)
+      || StringUtils::containsInsensitive(info.keywords, m_searchQuery);
+}
+
+
+std::size_t SettingsWindow::selectedTabIndex(
+    Page page, const std::vector<std::string>& ids
+) const {
+  if (ids.empty()) {
+    return 0;
+  }
+  const auto found = m_pageTabs.find(page);
+  if (found == m_pageTabs.end()) {
+    return 0;
+  }
+  const auto selected = std::ranges::find(ids, found->second);
+  return selected == ids.end() ? 0 : static_cast<std::size_t>(selected - ids.begin());
+}
+
+
+void SettingsWindow::selectTab(Page page, std::string id) {
+  m_pageTabs[page] = std::move(id);
+  m_contentScrollState.offset = 0.0F;
+  requestRebuild();
+}
+
+
+void SettingsWindow::selectPage(Page page, bool clearSearch) {
+  const bool pageChanged = m_activePage != page;
+  const bool queryChanged = clearSearch && !m_searchQuery.empty();
+  if (pageChanged || queryChanged) {
+    m_contentScrollState.offset = 0.0F;
+  }
+  m_activePage = page;
+  m_restoreSearchCaret = false;
+  if (clearSearch) {
+    m_searchQuery.clear();
+  }
+  requestRebuild();
+}
+
+
+std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float scale) {
+  auto scroll = ui::scrollView({
+      .state = &m_contentScrollState,
+      .scrollbarVisible = true,
+      .viewportPaddingH = 2.0F * scale,
+      .viewportPaddingV = Style::spaceSm * scale,
+      .fillHeight = true,
+      .flexGrow = 1.0F,
+      .onScrollChanged = [](float /*offset*/) {},
+      .configure = [scale](ScrollView& view) {
+        view.clearFill();
+        view.clearBorder();
+        view.setMaxWidth(kContentMaxWidth * scale);
+      },
+  });
+
+  auto* content = scroll->content();
+  content->setDirection(FlexDirection::Vertical);
+  content->setAlign(FlexAlign::Stretch);
+  content->setGap(Style::spaceMd * scale);
+
+  auto pageColumn = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = Style::spaceMd * scale,
+  });
+  pageColumn->setMaxWidth(kContentMaxWidth * scale);
+  content = static_cast<Flex*>(content->addChild(std::move(pageColumn)));
+
+  // Pages with jump pills pin their notice, hero, and pill row above the scroll
+  // so the section shortcuts stay reachable, like Noctalia Settings.
+  const bool pillPage = m_activePage == Page::Appearance || m_activePage == Page::Input
+      || m_activePage == Page::Layout;
+  std::unique_ptr<Node> host;
+  Flex* header = nullptr;
+  if (pillPage) {
+    auto column = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceMd * scale,
+        .flexGrow = 1.0F,
+    });
+    column->setMaxWidth(kContentMaxWidth * scale);
+    header = static_cast<Flex*>(column->addChild(ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceMd * scale,
+    })));
+    column->addChild(std::move(scroll));
+    host = std::move(column);
+  }
+
+  if (isContentSearchPage(m_activePage)) {
+    // Content-search pages filter their own rows while the search field is active.
+    switch (m_activePage) {
+    case Page::Appearance:
+      content->addChild(buildAppearancePage(renderer, scale, *header));
+      break;
+    case Page::Input:
+      content->addChild(buildInputPage(renderer, scale, *header));
+      break;
+    case Page::Layout:
+      content->addChild(buildLayoutPage(renderer, scale, *header));
+      break;
+    case Page::WindowRules:
+      content->addChild(buildWindowRulesPage(renderer, scale));
+      break;
+    case Page::HotCorners:
+      content->addChild(buildHotCornersPage(renderer, scale));
+      break;
+    case Page::Keybinds:
+      content->addChild(buildKeybindsPage(renderer, scale));
+      break;
+    case Page::Icons:
+      content->addChild(buildIconsPage(renderer, scale));
+      break;
+    case Page::Cursors:
+      content->addChild(buildCursorsPage(renderer, scale));
+      break;
+    case Page::DefaultApps:
+      content->addChild(buildDefaultAppsPage(renderer, scale));
+      break;
+    case Page::Advanced:
+      content->addChild(buildAdvancedPage(renderer, scale));
+      break;
+    case Page::Overview:
+    case Page::General:
+    case Page::Displays:
+    case Page::Autostart:
+    case Page::Count:
+      break;
+    }
+  } else if (!m_searchQuery.empty()) {
+    content->addChild(buildSearchResults(scale));
+  } else {
+    switch (m_activePage) {
+    case Page::Overview:
+      content->addChild(buildOverview(scale));
+      break;
+    case Page::General:
+      content->addChild(buildGeneralPage(renderer, scale));
+      break;
+    case Page::Displays:
+      content->addChild(buildDisplaysPage(renderer, scale));
+      break;
+    case Page::Autostart:
+      content->addChild(buildAutostartPage(renderer, scale));
+      break;
+    case Page::Appearance:
+    case Page::Input:
+    case Page::Layout:
+    case Page::WindowRules:
+    case Page::HotCorners:
+    case Page::Keybinds:
+    case Page::Icons:
+    case Page::Cursors:
+    case Page::DefaultApps:
+    case Page::Advanced:
+    case Page::Count:
+      break;
+    }
+  }
+
+  return host != nullptr ? std::move(host) : std::move(scroll);
+}
+

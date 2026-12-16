@@ -1,10 +1,10 @@
 #include "app/palette.h"
-#include "core/apply.h"
-#include "core/command.h"
-#include "core/file_io.h"
-#include "core/include_manager.h"
-#include "core/keybinds.h"
-#include "core/settings_store.h"
+#include "core/storage/apply.h"
+#include "core/system/command.h"
+#include "core/storage/file_io.h"
+#include "core/storage/include_manager.h"
+#include "core/rules/keybinds.h"
+#include "core/storage/settings_store.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -15,16 +15,11 @@
 #include <toml++/toml.hpp>
 #include <unistd.h>
 
+#include "test_support.h"
+
 namespace {
 
-  int g_failures = 0;
-
-  void expect(bool condition, std::string_view message) {
-    if (!condition) {
-      std::cerr << "FAIL: " << message << '\n';
-      ++g_failures;
-    }
-  }
+  using test_support::expect;
 
   bool includesFile(std::string_view text, std::string_view fileName) {
     try {
@@ -398,10 +393,9 @@ int main() {
   testApply(root);
 
   std::filesystem::remove_all(root);
-  if (g_failures != 0) {
-    std::cerr << g_failures << " test(s) failed\n";
-    return 1;
+  const int rc = test_support::finish();
+  if (rc == 0) {
+    std::cout << "all core tests passed\n";
   }
-  std::cout << "all core tests passed\n";
-  return 0;
+  return rc;
 }

@@ -1,0 +1,27 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: cachix/install-nix-action@v31
+      - name: Compile and test
+        run: |
+          nix develop --command bash -c '
+            meson setup build -Dtests=enabled
+            meson compile -C build
+            meson test -C build --print-errorlogs
+          '
+      - name: Build Nix package
+        run: nix build --no-link .#default

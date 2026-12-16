@@ -1,0 +1,66 @@
+#include "app/window_internal.h"
+
+using namespace settings_ui;
+
+std::unique_ptr<Node> SettingsWindow::buildOverview(float scale) {
+  auto page = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = Style::spaceMd * scale,
+  });
+
+  addGeneralNotice(*page, scale);
+  page->addChild(buildPageHero(
+      "settings", "Overview", "Compositor state, configuration paths, outputs, and palette", scale
+  ));
+
+  Flex* environment = addSection(*page, "Environment", scale);
+  addStatusRow(
+      *environment, "Compositor",
+      m_state.compositorRunning ? (m_state.version.empty() ? "Umbriel" : m_state.version) : "Not detected",
+      scale
+  );
+  addStatusRow(*environment, "Configuration", m_state.configPath.string(), scale, true);
+  addStatusRow(
+      *environment, "Managed file",
+      m_state.managedExists ? m_state.managedPath.string() : "Not created yet",
+      scale, true
+  );
+  addStatusRow(
+      *environment, "Optional include",
+      m_state.includePresent ? "Present in config.toml" : "Added on first Apply",
+      scale
+  );
+
+  std::string outputs;
+  for (const umbriel::Output& output : m_state.outputs) {
+    if (!outputs.empty()) {
+      outputs += "  ·  ";
+    }
+    outputs += output.name;
+    if (!output.mode.empty()) {
+      outputs += " (" + output.mode + ")";
+    }
+  }
+  addStatusRow(*environment, "Outputs", outputs.empty() ? "No active outputs" : outputs, scale, true);
+  addStatusRow(
+      *environment, "Palette",
+      app::hasNoctaliaPalette() ? "Following Noctalia's palette"
+          : m_state.colors.has_value() ? "Following Umbriel's effective [colors]"
+                                       : "Built-in fallback palette",
+      scale
+  );
+
+  if (m_showAdvanced) {
+    Flex* build = addSection(*page, "Build details", scale);
+    addStatusRow(
+        *build, "UI library",
+        std::format("Noctalia noctalia-ui {} (vendored)", UMBRIEL_NOCTALIA_UI_VERSION), scale
+    );
+    addStatusRow(*build, "App ID", "dev.noctalia.UmbrielSettings", scale);
+    addStatusRow(*build, "Binary", std::format("umbriel-settings {}", UMBRIEL_SETTINGS_VERSION), scale);
+    addStatusRow(*build, "Asset root", m_assets.appRoot.string(), scale, true);
+  }
+
+  return page;
+}
+

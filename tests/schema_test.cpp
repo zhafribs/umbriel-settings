@@ -1,12 +1,12 @@
-#include "core/command.h"
-#include "core/apply.h"
-#include "core/schema.h"
-#include "core/schema_meta.h"
-#include "core/schema_values.h"
-#include "core/settings_store.h"
-#include "core/window_rules.h"
-#include "core/workspace_rules.h"
-#include "core/workspaces.h"
+#include "core/system/command.h"
+#include "core/storage/apply.h"
+#include "core/schema/schema.h"
+#include "core/schema/schema_meta.h"
+#include "core/schema/schema_values.h"
+#include "core/storage/settings_store.h"
+#include "core/rules/window_rules.h"
+#include "core/rules/workspace_rules.h"
+#include "core/rules/workspaces.h"
 
 #include <nlohmann/json.hpp>
 #include <toml++/toml.hpp>
@@ -24,16 +24,11 @@
 #include <vector>
 #include <unistd.h>
 
+#include "test_support.h"
+
 namespace {
 
-  int g_failures = 0;
-
-  void expect(bool condition, std::string_view message) {
-    if (!condition) {
-      std::cerr << "FAIL: " << message << '\n';
-      ++g_failures;
-    }
-  }
+  using test_support::expect;
 
   constexpr std::string_view kSchema = R"({
     "version": "0.1.0",
@@ -1039,7 +1034,7 @@ namespace {
         expect(!meta.description.empty(), "input leaf has a description");
       }
     }
-    expect(paths.size() == 53, "input curated leaf count");
+    expect(paths.size() == 52, "input curated leaf count");
     expect(schema_meta::fieldMeta("input.keyboard.repeat_rate").unit == "Hz", "repeat rate unit");
     expect(schema_meta::fieldMeta("input.keyboard.repeat_delay").unit == "ms", "repeat delay unit");
     expect(schema_meta::fieldMeta("input.drag_edge_scroll.delay_ms").unit == "ms", "drag delay unit");
@@ -1528,10 +1523,9 @@ int main() {
   testLiveSchema();
 
   std::filesystem::remove_all(root);
-  if (g_failures != 0) {
-    std::cerr << g_failures << " test(s) failed\n";
-    return 1;
+  const int rc = test_support::finish();
+  if (rc == 0) {
+    std::cout << "all schema tests passed\n";
   }
-  std::cout << "all schema tests passed\n";
-  return 0;
+  return rc;
 }

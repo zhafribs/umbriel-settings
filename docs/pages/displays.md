@@ -1,0 +1,18 @@
+# Displays page
+
+`umbriel-settings --page displays` lists the outputs reported by `umbriel outputs --json`.
+
+- Enable/disable each output
+- Select an advertised mode, or **Auto max** for the highest refresh at the current resolution
+- Set scale, transform, position, and VRR policy
+- Set the workspace inventory (dynamic or a fixed count) and the minimum dynamic workspace count; named workspace lists stay file-managed
+- Advanced: HDR, bit depth, direct scanout, tearing, and focus at startup
+- A scaled arrangement viewport with draggable monitor rectangles; positions snap when edges align
+- Output sections are written as `[output.<connector>]` overrides in `umbriel-outputs.toml`
+- Reset an individual output or all display overrides; Reset Displays stays in the Summary card
+- A bottom Apply/Discard footer matches the other long pages
+- Refresh re-reads the live output state
+
+Live output-management preview is still later work; dragging updates the managed position values and the normal validated config reload applies them.
+
+[All pages](README.md)

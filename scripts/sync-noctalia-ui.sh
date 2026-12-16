@@ -1,23 +1,43 @@
 #!/usr/bin/env bash
-# Refresh the vendored Noctalia UI library from a local checkout.
+# Refresh the vendored Noctalia UI library from a local checkout, then apply
+# the local patches stored in vendor/patches/.
 #
 # Usage: scripts/sync-noctalia-ui.sh [path-to-noctalia/lib]
-# After syncing, re-apply the local patches listed in VENDORED.md.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 SOURCE="${1:-$HOME/Projects/noctalia/lib}"
 DEST="$ROOT/vendor/noctalia-ui"
+PATCHES="$ROOT/vendor/patches"
 
 if [[ ! -d "$SOURCE" ]]; then
   echo "error: source not found: $SOURCE" >&2
   exit 1
 fi
 
-rm -rf "$DEST"
-cp -a "$SOURCE" "$DEST"
-chmod -R u+w "$DEST"
-printf 'Vendored from Noctalia 5.8.0:\n  %s\n\nLocal patches are listed in VENDORED.md; re-apply them after syncing.\n' "$SOURCE" > "$DEST/VENDORED.md"
-printf '5.8.0\n' > "$DEST/VERSION"
+metadata="$(mktemp -d)"
+trap 'rm -rf "$metadata"' EXIT
+for file in VENDORED.md VERSION; do
+  if [[ -f "$DEST/$file" ]]; then
+    cp "$DEST/$file" "$metadata/$file"
+  fi
+done
 
-echo "Synced $DEST"
+rm -rf "$DEST"
+mkdir -p "$DEST"
+cp -a "$SOURCE/." "$DEST/"
+chmod -R u+w "$DEST"
+
+for patch_file in "$PATCHES"/*.patch; do
+  [[ -e "$patch_file" ]] || continue
+  echo "Applying $(basename "$patch_file")"
+  patch -d "$DEST" -p1 --forward --batch < "$patch_file"
+done
+
+for file in VENDORED.md VERSION; do
+  if [[ -f "$metadata/$file" ]]; then
+    cp "$metadata/$file" "$DEST/$file"
+  fi
+done
+
+echo "Synced $DEST from $SOURCE and applied $(ls "$PATCHES"/*.patch 2>/dev/null | wc -l) patch(es)."

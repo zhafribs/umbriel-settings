@@ -1,0 +1,1010 @@
+#include "app/window_internal.h"
+
+using namespace settings_ui;
+
+std::string SettingsWindow::outputPath(std::string_view output, std::string_view key) const {
+  return std::format("output.{}.{}", output, key);
+}
+
+
+bool SettingsWindow::outputOverridden(std::string_view output, std::string_view key) const {
+  return m_outputsStore.contains(outputPath(output, key));
+}
+
+
+bool SettingsWindow::outputBool(std::string_view output, std::string_view key, bool fallback) const {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output, key)); node != nullptr) {
+    return node->value<bool>().value_or(fallback);
+  }
+  return fallback;
+}
+
+
+double SettingsWindow::outputDouble(std::string_view output, std::string_view key, double fallback) const {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output, key)); node != nullptr) {
+    if (const auto value = node->value<double>(); value.has_value()) {
+      return *value;
+    }
+    if (const auto value = node->value<int>(); value.has_value()) {
+      return static_cast<double>(*value);
+    }
+  }
+  return fallback;
+}
+
+
+std::optional<std::string> SettingsWindow::outputString(std::string_view output, std::string_view key) const {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output, key)); node != nullptr) {
+    return node->value<std::string>();
+  }
+  return std::nullopt;
+}
+
+
+std::optional<int> SettingsWindow::outputInt(std::string_view output, std::string_view key) const {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output, key)); node != nullptr) {
+    return node->value<int>();
+  }
+  return std::nullopt;
+}
+
+
+std::pair<int, int> SettingsWindow::outputPosition(const umbriel::Output& output) const {
+  if (const toml::node* node = m_outputsStore.get(outputPath(output.name, "position")); node != nullptr) {
+    if (const toml::array* array = node->as_array(); array != nullptr && array->size() >= 2) {
+      const auto x = array->get(0)->value<int>();
+      const auto y = array->get(1)->value<int>();
+      if (x.has_value() && y.has_value()) {
+        return {*x, *y};
+      }
+    }
+  }
+  return {output.x, output.y};
+}
+
+
+void SettingsWindow::setOutputBool(std::string_view output, std::string_view key, bool value) {
+  m_outputsStore.setBool(outputPath(output, key), value);
+  m_applyNotice.clear();
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+
+void SettingsWindow::setOutputDouble(std::string_view output, std::string_view key, double value) {
+  m_outputsStore.setDouble(outputPath(output, key), value);
+  m_applyNotice.clear();
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+
+void SettingsWindow::setOutputString(std::string_view output, std::string_view key, std::string_view value) {
+  if (value.empty()) {
+    (void)m_outputsStore.remove(outputPath(output, key));
+  } else {
+    m_outputsStore.setString(outputPath(output, key), value);
+  }
+  m_applyNotice.clear();
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+
+void SettingsWindow::setOutputInt(std::string_view output, std::string_view key, int value) {
+  m_outputsStore.setInt(outputPath(output, key), value);
+  m_applyNotice.clear();
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+
+void SettingsWindow::setOutputPosition(std::string_view output, int x, int y) {
+  m_outputsStore.setIntArray(outputPath(output, "position"), {x, y});
+  m_applyNotice.clear();
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+
+void SettingsWindow::resetOutput(std::string_view output) {
+  static constexpr std::string_view kKeys[] = {
+      "enabled",
+      "mode",
+      "position",
+      "scale",
+      "transform",
+      "workspaces",
+      "min_workspaces",
+      "vrr",
+      "hdr",
+      "sdr_white",
+      "sdr_transfer",
+      "bit_depth",
+      "direct_scanout",
+      "tearing",
+      "focus_at_startup",
+  };
+  for (const std::string_view key : kKeys) {
+    (void)m_outputsStore.remove(outputPath(output, key));
+  }
+  m_applyNotice.clear();
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+
+void SettingsWindow::resetDisplaysPage() {
+  if (const toml::table* outputs = m_outputsStore.getTable("output"); outputs != nullptr) {
+    std::vector<std::string> names;
+    names.reserve(outputs->size());
+    for (const auto& [key, node] : *outputs) {
+      (void)node;
+      names.emplace_back(key.str());
+    }
+    for (const std::string& name : names) {
+      resetOutput(name);
+    }
+  }
+  m_applyNotice = "Display overrides are staged for removal. Review and press Apply.";
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+
+void SettingsWindow::refreshEnvironment() {
+  m_state = umbriel::query(m_state.configPath);
+  m_keybindModKey = effectiveModKey().value_or("Super");
+  requestRebuild();
+}
+
+
+std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
+  struct CanvasItem {
+    std::string name;
+    std::string description;
+    std::string mode;
+    int x = 0;
+    int y = 0;
+    float width = 0.0F;
+    float height = 0.0F;
+    bool enabled = true;
+  };
+
+  struct DragState {
+    bool active = false;
+    bool moved = false;
+    std::string name;
+    float pressSceneX = 0.0F;
+    float pressSceneY = 0.0F;
+    int startX = 0;
+    int startY = 0;
+    int previewX = 0;
+    int previewY = 0;
+  };
+
+  std::vector<CanvasItem> items;
+  items.reserve(m_state.outputs.size());
+  for (const umbriel::Output& output : m_state.outputs) {
+    const std::string mode = outputString(output.name, "mode").value_or(output.mode);
+    auto [modeWidth, modeHeight] = modeDimensions(mode);
+    if (modeWidth <= 0 || modeHeight <= 0) {
+      modeWidth = output.width;
+      modeHeight = output.height;
+    }
+    const double outputScale = std::max(0.01, outputDouble(output.name, "scale", output.scale));
+    const std::string transform = outputString(output.name, "transform").value_or(output.transform);
+    float logicalWidth = static_cast<float>(modeWidth) / static_cast<float>(outputScale);
+    float logicalHeight = static_cast<float>(modeHeight) / static_cast<float>(outputScale);
+    if (rotatedTransform(transform)) {
+      std::swap(logicalWidth, logicalHeight);
+    }
+    const auto [x, y] = outputPosition(output);
+    items.push_back(CanvasItem{
+        .name = output.name,
+        .description = output.description,
+        .mode = mode,
+        .x = x,
+        .y = y,
+        .width = std::max(1.0F, logicalWidth),
+        .height = std::max(1.0F, logicalHeight),
+        .enabled = outputBool(output.name, "enabled", output.enabled),
+    });
+  }
+
+  auto canvas = ui::box({
+      .fill = colorSpecFromRole(ColorRole::SurfaceContainer, 0.34F),
+      .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.45F),
+      .borderWidth = 1.0F * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .width = kCanvasWidth * scale,
+      .height = kCanvasHeight * scale,
+  });
+  canvas->setClipChildren(true);
+
+  if (items.empty()) {
+    auto empty = ui::column({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::Center,
+        .width = kCanvasWidth * scale,
+        .height = kCanvasHeight * scale,
+    });
+    empty->addChild(makeLabel(
+        "No displays detected", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    canvas->addChild(std::move(empty));
+    return canvas;
+  }
+
+  float minX = std::numeric_limits<float>::max();
+  float minY = std::numeric_limits<float>::max();
+  float maxX = std::numeric_limits<float>::lowest();
+  float maxY = std::numeric_limits<float>::lowest();
+  for (const CanvasItem& item : items) {
+    minX = std::min(minX, static_cast<float>(item.x));
+    minY = std::min(minY, static_cast<float>(item.y));
+    maxX = std::max(maxX, static_cast<float>(item.x) + item.width);
+    maxY = std::max(maxY, static_cast<float>(item.y) + item.height);
+  }
+
+  const float modelWidth = std::max(1.0F, maxX - minX);
+  const float modelHeight = std::max(1.0F, maxY - minY);
+  const float availableWidth = std::max(1.0F, kCanvasWidth * scale - 2.0F * kCanvasPadding * scale);
+  const float availableHeight = std::max(1.0F, kCanvasHeight * scale - 2.0F * kCanvasPadding * scale);
+  const float canvasScale = std::clamp(
+      std::min(availableWidth / modelWidth, availableHeight / modelHeight), 0.02F * scale, 0.65F * scale
+  );
+  const float originX = kCanvasPadding * scale;
+  const float originY = kCanvasPadding * scale;
+
+  const auto snapPosition = [items, canvasScale](std::string_view name, int x, int y, float width, float height) {
+    const float threshold = kSnapDistance / std::max(0.01F, canvasScale);
+    for (const CanvasItem& other : items) {
+      if (other.name == name || !other.enabled) {
+        continue;
+      }
+      const float otherX = static_cast<float>(other.x);
+      const float otherY = static_cast<float>(other.y);
+      const float otherRight = otherX + other.width;
+      const float otherBottom = otherY + other.height;
+      const float right = static_cast<float>(x) + width;
+      const float bottom = static_cast<float>(y) + height;
+      const bool verticalOverlap = bottom > otherY && static_cast<float>(y) < otherBottom;
+      const bool horizontalOverlap = right > otherX && static_cast<float>(x) < otherRight;
+      if (verticalOverlap && std::abs(right - otherX) <= threshold) {
+        x = static_cast<int>(std::lround(otherX - width));
+      } else if (verticalOverlap && std::abs(static_cast<float>(x) - otherRight) <= threshold) {
+        x = static_cast<int>(std::lround(otherRight));
+      }
+      if (horizontalOverlap && std::abs(bottom - otherY) <= threshold) {
+        y = static_cast<int>(std::lround(otherY - height));
+      } else if (horizontalOverlap && std::abs(static_cast<float>(y) - otherBottom) <= threshold) {
+        y = static_cast<int>(std::lround(otherBottom));
+      }
+    }
+    return std::pair{x, y};
+  };
+
+  for (const CanvasItem& item : items) {
+    const float width = std::max(44.0F * scale, item.width * canvasScale);
+    const float height = std::max(32.0F * scale, item.height * canvasScale);
+    const float x = originX + (static_cast<float>(item.x) - minX) * canvasScale;
+    const float y = originY + (static_cast<float>(item.y) - minY) * canvasScale;
+    const bool selected = m_selectedOutput == item.name;
+
+    auto area = ui::inputArea({});
+    area->setPosition(x, y);
+    area->setSize(width, height);
+    area->setZIndex(10);
+    area->setAcceptedButtons(InputArea::buttonMask(BTN_LEFT));
+    auto* areaPtr = area.get();
+
+    area->addChild(ui::box({
+        .fill = colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::Surface, selected ? 0.82F : 0.90F),
+        .border = colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::OutlineVariant, selected ? 0.95F : 0.75F),
+        .borderWidth = (selected ? 2.0F : 1.0F) * scale,
+        .radius = Style::scaledRadiusSm(scale),
+        .width = width,
+        .height = height,
+    }));
+
+    auto labels = ui::column({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::Center,
+        .gap = 1.0F * scale,
+        .width = width,
+        .height = height,
+    });
+    labels->addChild(makeLabel(
+        item.name, Style::fontSizeCaption * scale,
+        colorSpecFromRole(selected ? ColorRole::OnPrimary : ColorRole::OnSurface), FontWeight::Bold
+    ));
+    if (!item.mode.empty()) {
+      labels->addChild(makeLabel(
+          item.mode, Style::fontSizeMini * scale,
+          colorSpecFromRole(selected ? ColorRole::OnPrimary : ColorRole::OnSurfaceVariant)
+      ));
+    }
+    if (!item.enabled) {
+      labels->addChild(makeLabel(
+          "Disabled", Style::fontSizeMini * scale,
+          colorSpecFromRole(selected ? ColorRole::OnPrimary : ColorRole::Error)
+      ));
+    }
+    area->addChild(std::move(labels));
+
+    const auto state = std::make_shared<DragState>();
+    area->setOnPress(
+        [this, item, state, areaPtr, minX, minY, canvasScale, originX, originY](const InputArea::PointerData& data) {
+          if (data.button != BTN_LEFT) {
+            return;
+          }
+          if (data.pressed) {
+            state->active = true;
+            state->moved = false;
+            state->name = item.name;
+            state->pressSceneX = data.sceneX;
+            state->pressSceneY = data.sceneY;
+            state->startX = item.x;
+            state->startY = item.y;
+            state->previewX = item.x;
+            state->previewY = item.y;
+            return;
+          }
+          if (!state->active) {
+            return;
+          }
+          state->active = false;
+          m_selectedOutput = item.name;
+          if (state->moved) {
+            setOutputPosition(item.name, state->previewX, state->previewY);
+          } else {
+            requestRebuild();
+          }
+          (void)areaPtr;
+          (void)minX;
+          (void)minY;
+          (void)canvasScale;
+          (void)originX;
+          (void)originY;
+        }
+    );
+    area->setOnMotion(
+        [state, areaPtr, item, canvasScale, originX, originY, minX, minY, snapPosition](const InputArea::PointerData& data) {
+          if (!state->active || !areaPtr->pressed()) {
+            return;
+          }
+          float absoluteX = 0.0F;
+          float absoluteY = 0.0F;
+          Node::absolutePosition(areaPtr, absoluteX, absoluteY);
+          const float sceneX = absoluteX + data.localX;
+          const float sceneY = absoluteY + data.localY;
+          const float deltaX = sceneX - state->pressSceneX;
+          const float deltaY = sceneY - state->pressSceneY;
+          if (std::max(std::abs(deltaX), std::abs(deltaY)) >= 3.0F) {
+            state->moved = true;
+          }
+          if (!state->moved) {
+            return;
+          }
+          int nextX = static_cast<int>(
+              std::lround(static_cast<float>(state->startX) + deltaX / std::max(0.01F, canvasScale))
+          );
+          int nextY = static_cast<int>(
+              std::lround(static_cast<float>(state->startY) + deltaY / std::max(0.01F, canvasScale))
+          );
+          nextX = std::clamp(nextX, -20000, 20000);
+          nextY = std::clamp(nextY, -20000, 20000);
+          const auto [snappedX, snappedY] = snapPosition(item.name, nextX, nextY, item.width, item.height);
+          state->previewX = std::clamp(snappedX, -20000, 20000);
+          state->previewY = std::clamp(snappedY, -20000, 20000);
+          areaPtr->setPosition(
+              originX + (static_cast<float>(state->previewX) - minX) * canvasScale,
+              originY + (static_cast<float>(state->previewY) - minY) * canvasScale
+          );
+        }
+    );
+    area->setOnCancel([state]() { state->active = false; });
+    canvas->addChild(std::move(area));
+  }
+  return canvas;
+}
+
+
+std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, float scale) {
+  auto page = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = Style::spaceMd * scale,
+  });
+
+  addGeneralNotice(*page, scale);
+
+  page->addChild(buildPageHero(
+      "device-desktop", "Displays",
+      "Output configuration is written to the per-machine umbriel-outputs.toml as [output.<connector>] overrides. "
+      "Enable, mode, position, workspace inventory and minimum, scale, rotation, VRR, and advanced display "
+      "fields are available below.",
+      scale
+  ));
+
+  const toml::table* managedOutputs = m_outputsStore.getTable("output");
+  const std::size_t managedOutputCount = managedOutputs != nullptr ? managedOutputs->size() : 0;
+
+  Flex* summary = addSection(*page, "Summary", scale);
+  addStatusRow(*summary, "Outputs", std::to_string(m_state.outputs.size()), scale);
+  addStatusRow(*summary, "Managed output tables", std::to_string(managedOutputCount), scale);
+  addStatusRow(*summary, "Source", "umbriel outputs --json", scale, true);
+  auto summaryActions = ui::row({
+      .align = FlexAlign::Center,
+      .gap = Style::spaceSm * scale,
+      .fillWidth = true,
+  });
+  summaryActions->addChild(ui::button({
+      .text = "Refresh",
+      .fontSize = Style::fontSizeCaption * scale,
+      .variant = ButtonVariant::Secondary,
+      .minHeight = Style::controlHeightSm * scale,
+      .paddingV = Style::spaceXs * scale,
+      .paddingH = Style::spaceSm * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .onClick = [this]() { refreshEnvironment(); },
+  }));
+  summaryActions->addChild(ui::spacer());
+  summaryActions->addChild(ui::button({
+      .text = "Reset Displays",
+      .fontSize = Style::fontSizeCaption * scale,
+      .enabled = managedOutputCount > 0,
+      .variant = ButtonVariant::Outline,
+      .minHeight = Style::controlHeightSm * scale,
+      .paddingV = Style::spaceXs * scale,
+      .paddingH = Style::spaceSm * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .onClick = [this]() { resetDisplaysPage(); },
+  }));
+  summary->addChild(std::move(summaryActions));
+
+  Flex* arrangement = addSection(*page, "Arrangement", scale);
+  arrangement->addChild(makeLabel(
+      "Drag a display to update its logical position. Edges snap when they align with another display.",
+      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+  ));
+  arrangement->addChild(buildDisplayArrangement(scale));
+
+  const auto addFooter = [&]() {
+    Flex* integration = addSection(*page, "Apply", scale);
+    addStatusRow(*integration, "Unapplied edits", hasPendingChanges() ? "Yes" : "No", scale);
+    integration->addChild(makeLabel(
+        "Apply writes staged output overrides to umbriel-outputs.toml and reloads Umbriel. Reset Displays "
+        "remains in Summary.",
+        Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    auto actions = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceSm * scale,
+        .fillWidth = true,
+    });
+    actions->addChild(ui::spacer());
+    actions->addChild(ui::button({
+        .text = "Discard",
+        .fontSize = Style::fontSizeCaption * scale,
+        .enabled = hasPendingChanges(),
+        .variant = ButtonVariant::Ghost,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = [this]() { discardChanges(); },
+    }));
+    actions->addChild(ui::button({
+        .text = "Apply",
+        .fontSize = Style::fontSizeCaption * scale,
+        .enabled = hasPendingChanges() && m_outputsStore.loaded(),
+        .variant = ButtonVariant::Primary,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceMd * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = [this]() { applyChanges(); },
+    }));
+    integration->addChild(std::move(actions));
+  };
+
+  if (m_state.outputs.empty()) {
+    Flex* empty = addSection(*page, "No outputs", scale);
+    empty->addChild(makeLabel(
+        "Umbriel did not report any outputs. Start the settings app inside an active Umbriel session, or "
+        "press Refresh after connecting a display.",
+        Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    addFooter();
+    return page;
+  }
+
+  const auto formatScale = [](double value) {
+    std::string text = std::format("{:.3F}", value);
+    while (!text.empty() && text.back() == '0') {
+      text.pop_back();
+    }
+    if (!text.empty() && text.back() == '.') {
+      text.pop_back();
+    }
+    return text + "×";
+  };
+
+  for (const umbriel::Output& output : m_state.outputs) {
+    const bool anyOverride = [&]() {
+      static constexpr std::string_view kKeys[] = {
+          "enabled", "mode", "position", "scale", "transform", "workspaces", "min_workspaces",
+          "vrr", "hdr", "bit_depth", "direct_scanout", "tearing", "focus_at_startup",
+      };
+      for (const std::string_view key : kKeys) {
+        if (outputOverridden(output.name, key)) {
+          return true;
+        }
+      }
+      return false;
+    }();
+
+    auto card = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceSm * scale,
+        .configure =
+            [scale](Flex& flex) {
+              flex.setCardStyle(scale, 0.4F);
+              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
+            },
+    });
+    auto heading = ui::row({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::Start,
+        .gap = Style::spaceSm * scale,
+        .fillWidth = true,
+    });
+    auto headingText = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = 1.0F * scale,
+        .flexGrow = 1.0F,
+    });
+    auto headingTitle = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceXs * scale,
+    });
+    headingTitle->addChild(makeLabel(
+        output.name, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+    ));
+    if (anyOverride) {
+      headingTitle->addChild(makeBadge(
+          "Managed", colorSpecFromRole(ColorRole::Primary, 0.16F), colorSpecFromRole(ColorRole::Primary), scale
+      ));
+    }
+    const std::string headingMode = outputString(output.name, "mode").value_or(output.mode);
+    if (!headingMode.empty()) {
+      headingTitle->addChild(makeBadge(
+          headingMode, colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.7F),
+          colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
+      ));
+    }
+    headingText->addChild(std::move(headingTitle));
+    headingText->addChild(makeLabel(
+        output.description, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    heading->addChild(std::move(headingText));
+
+    heading->addChild(makeLabel(
+        "Enabled", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    heading->addChild(ui::toggle({
+        .checked = outputBool(output.name, "enabled", output.enabled),
+        .scale = scale,
+        .onChange = [this, name = output.name](bool value) { setOutputBool(name, "enabled", value); },
+    }));
+    if (anyOverride) {
+      heading->addChild(ui::button({
+          .text = "Reset",
+          .fontSize = Style::fontSizeMini * scale,
+          .variant = ButtonVariant::Ghost,
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = [this, name = output.name]() { resetOutput(name); },
+      }));
+    }
+    card->addChild(std::move(heading));
+
+    const auto addRow = [&](std::string_view title, std::unique_ptr<Node> control) {
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .justify = FlexJustify::Start,
+          .gap = Style::spaceSm * scale,
+          .fillWidth = true,
+      });
+      auto label = makeLabel(title, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant));
+      label->setMinWidth(92.0F * scale);
+      row->addChild(std::move(label));
+      control->setFlexGrow(1.0F);
+      row->addChild(std::move(control));
+      card->addChild(std::move(row));
+    };
+
+    // Mode choices. Include the effective managed mode when it is a custom
+    // value that the connector did not advertise.
+    std::vector<std::string> modes;
+    for (const umbriel::OutputMode& mode : output.modes) {
+      const std::string label = umbriel::formatOutputMode(mode.width, mode.height, mode.refreshMhz);
+      if (!label.empty() && std::ranges::find(modes, label) == modes.end()) {
+        modes.push_back(label);
+      }
+    }
+    const std::optional<std::string> managedMode = outputString(output.name, "mode");
+    const std::string effectiveMode = managedMode.value_or(output.mode);
+    if (!effectiveMode.empty() && std::ranges::find(modes, effectiveMode) == modes.end()) {
+      modes.push_back(effectiveMode);
+    }
+    auto modeRow = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceXs * scale,
+    });
+    std::optional<std::string> autoMaxMode;
+    {
+      const auto [width, height] = modeDimensions(effectiveMode);
+      if (width > 0 && height > 0) {
+        const umbriel::OutputMode* best = nullptr;
+        for (const umbriel::OutputMode& candidate : output.modes) {
+          if (candidate.width != width || candidate.height != height || candidate.refreshMhz <= 0) {
+            continue;
+          }
+          if (best == nullptr || candidate.refreshMhz > best->refreshMhz) {
+            best = &candidate;
+          }
+        }
+        if (best != nullptr) {
+          autoMaxMode = umbriel::formatOutputMode(best->width, best->height, best->refreshMhz);
+        }
+      }
+    }
+    if (autoMaxMode.has_value()) {
+      modeRow->addChild(ui::button({
+          .text = "Auto max (" + *autoMaxMode + ")",
+          .fontSize = Style::fontSizeMini * scale,
+          .variant = effectiveMode == *autoMaxMode ? ButtonVariant::Primary : ButtonVariant::Secondary,
+          .tooltip = "Highest refresh rate at the current resolution",
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = [this, name = output.name, mode = *autoMaxMode]() { setOutputString(name, "mode", mode); },
+      }));
+    }
+    for (const std::string& mode : modes) {
+      modeRow->addChild(ui::button({
+          .text = mode,
+          .fontSize = Style::fontSizeMini * scale,
+          .variant = mode == effectiveMode ? ButtonVariant::Primary : ButtonVariant::Default,
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = [this, name = output.name, mode]() { setOutputString(name, "mode", mode); },
+      }));
+    }
+    addRow("Mode", std::move(modeRow));
+
+    // Scale choices.
+    const double effectiveScale = outputDouble(output.name, "scale", output.scale);
+    const std::vector<double> scales{0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0};
+    auto scaleRow = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceXs * scale,
+    });
+    bool scaleInPresets = false;
+    for (const double value : scales) {
+      if (std::abs(value - effectiveScale) < 0.001) {
+        scaleInPresets = true;
+      }
+      scaleRow->addChild(ui::button({
+          .text = formatScale(value),
+          .fontSize = Style::fontSizeMini * scale,
+          .variant = std::abs(value - effectiveScale) < 0.001 ? ButtonVariant::Primary : ButtonVariant::Default,
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = [this, name = output.name, value]() { setOutputDouble(name, "scale", value); },
+      }));
+    }
+    if (!scaleInPresets) {
+      scaleRow->addChild(makeBadge(
+          formatScale(effectiveScale), colorSpecFromRole(ColorRole::Primary, 0.16F),
+          colorSpecFromRole(ColorRole::Primary), scale
+      ));
+    }
+    addRow("Scale", std::move(scaleRow));
+
+    // Transform choices.
+    struct TransformChoice {
+      std::string_view value;
+      std::string_view label;
+    };
+    static constexpr TransformChoice kTransforms[] = {
+        {"normal", "Normal"}, {"90", "90°"},       {"180", "180°"},   {"270", "270°"},
+        {"flipped", "Flip"},  {"flipped-90", "F 90°"}, {"flipped-180", "F 180°"}, {"flipped-270", "F 270°"},
+    };
+    const std::string effectiveTransform = outputString(output.name, "transform").value_or(output.transform);
+    auto transformRow = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceXs * scale,
+    });
+    for (const TransformChoice& choice : kTransforms) {
+      transformRow->addChild(ui::button({
+          .text = std::string(choice.label),
+          .fontSize = Style::fontSizeMini * scale,
+          .variant = choice.value == effectiveTransform ? ButtonVariant::Primary : ButtonVariant::Default,
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick = [this, name = output.name, value = std::string(choice.value)]() {
+            setOutputString(name, "transform", value);
+          },
+      }));
+    }
+    addRow("Transform", std::move(transformRow));
+
+    // Position.
+    const auto [positionX, positionY] = outputPosition(output);
+    auto positionRow = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceXs * scale,
+    });
+    positionRow->addChild(makeLabel(
+        "X", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    positionRow->addChild(ui::stepper({
+        .minValue = -20000,
+        .maxValue = 20000,
+        .step = 10,
+        .value = positionX,
+        .scale = scale,
+        .valueSuffix = " px",
+        .width = 170.0F * scale,
+        .onValueCommitted = [this, name = output.name, y = positionY](int value) {
+          setOutputPosition(name, value, y);
+        },
+    }));
+    positionRow->addChild(makeLabel(
+        "Y", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    positionRow->addChild(ui::stepper({
+        .minValue = -20000,
+        .maxValue = 20000,
+        .step = 10,
+        .value = positionY,
+        .scale = scale,
+        .valueSuffix = " px",
+        .width = 170.0F * scale,
+        .onValueCommitted = [this, name = output.name, x = positionX](int value) {
+          setOutputPosition(name, x, value);
+        },
+    }));
+    addRow("Position", std::move(positionRow));
+
+    // Workspaces. Named lists are schema-valid but left for file management.
+    const toml::node* workspacesNode = m_outputsStore.get(outputPath(output.name, "workspaces"));
+    const toml::array* namedWorkspaces = workspacesNode != nullptr ? workspacesNode->as_array() : nullptr;
+    const std::optional<int> fixedWorkspaceCount = outputInt(output.name, "workspaces");
+
+    auto workspacesControl = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+    });
+    if (namedWorkspaces != nullptr) {
+      auto namedRow = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceXs * scale,
+      });
+      namedRow->addChild(makeBadge(
+          std::format("Named list · {}", namedWorkspaces->size()), colorSpecFromRole(ColorRole::Primary, 0.16F),
+          colorSpecFromRole(ColorRole::Primary), scale
+      ));
+      workspacesControl->addChild(std::move(namedRow));
+      workspacesControl->addChild(makeLabel(
+          "Named workspace lists are preserved and can be edited in the managed file or cleared with Reset.",
+          Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    } else {
+      auto workspaceRow = ui::row({
+          .align = FlexAlign::Center,
+          .wrap = true,
+          .gap = Style::spaceSm * scale,
+      });
+      workspaceRow->addChild(ui::segmented({
+          .options = std::vector<ui::SegmentedOption>{
+              {.label = "Dynamic"},
+              {.label = "Fixed"},
+          },
+          .selectedIndex = fixedWorkspaceCount.has_value() ? 1U : 0U,
+          .fontSize = Style::fontSizeCaption * scale,
+          .scale = scale,
+          .compact = true,
+          .onChange = [this, name = output.name, fixedWorkspaceCount](std::size_t index) {
+            if (index == 1) {
+              // Fixed counts cannot coexist with min_workspaces.
+              (void)m_outputsStore.remove(outputPath(name, "min_workspaces"));
+              setOutputInt(name, "workspaces", fixedWorkspaceCount.value_or(1));
+            } else {
+              setOutputString(name, "workspaces", "dynamic");
+            }
+          },
+      }));
+      if (fixedWorkspaceCount.has_value()) {
+        workspaceRow->addChild(ui::stepper({
+            .minValue = 1,
+            .maxValue = 64,
+            .step = 1,
+            .value = *fixedWorkspaceCount,
+            .scale = scale,
+            .width = 170.0F * scale,
+            .onValueCommitted = [this, name = output.name](int value) {
+              setOutputInt(name, "workspaces", value);
+            },
+        }));
+      }
+      workspacesControl->addChild(std::move(workspaceRow));
+    }
+    addRow("Workspaces", std::move(workspacesControl));
+
+    if (namedWorkspaces == nullptr && !fixedWorkspaceCount.has_value()) {
+      auto minWorkspacesRow = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceXs * scale,
+      });
+      minWorkspacesRow->addChild(ui::stepper({
+          .minValue = 1,
+          .maxValue = 64,
+          .step = 1,
+          .value = std::clamp(outputInt(output.name, "min_workspaces").value_or(1), 1, 64),
+          .scale = scale,
+          .width = 170.0F * scale,
+          .onValueCommitted = [this, name = output.name](int value) {
+            if (value <= 1) {
+              (void)m_outputsStore.remove(outputPath(name, "min_workspaces"));
+              m_applyNotice.clear();
+              m_applyNoticeError = false;
+              requestRebuild();
+            } else {
+              setOutputInt(name, "min_workspaces", value);
+            }
+          },
+      }));
+      addRow("Min workspaces", std::move(minWorkspacesRow));
+    }
+
+    // VRR policy.
+    const std::string effectiveVrr = outputString(output.name, "vrr").value_or("");
+    std::size_t vrrIndex = 0;
+    if (effectiveVrr == "disabled") {
+      vrrIndex = 1;
+    } else if (effectiveVrr == "always") {
+      vrrIndex = 2;
+    } else if (effectiveVrr == "fullscreen") {
+      vrrIndex = 3;
+    }
+    auto vrr = ui::segmented({
+        .options = std::vector<ui::SegmentedOption>{
+            {.label = "Default"},
+            {.label = "Disabled"},
+            {.label = "Always"},
+            {.label = "Fullscreen"},
+        },
+        .selectedIndex = vrrIndex,
+        .fontSize = Style::fontSizeCaption * scale,
+        .scale = scale,
+        .compact = true,
+        .width = 320.0F * scale,
+        .onChange = [this, name = output.name](std::size_t index) {
+          static constexpr std::string_view kValues[] = {"", "disabled", "always", "fullscreen"};
+          setOutputString(name, "vrr", index < 4 ? kValues[index] : "");
+        },
+    });
+    addRow("VRR", std::move(vrr));
+
+    if (m_showAdvanced) {
+      const std::string effectiveHdr = outputString(output.name, "hdr").value_or("");
+      std::size_t hdrIndex = 0;
+      if (effectiveHdr == "off") {
+        hdrIndex = 1;
+      } else if (effectiveHdr == "on") {
+        hdrIndex = 2;
+      } else if (effectiveHdr == "auto") {
+        hdrIndex = 3;
+      } else if (effectiveHdr == "fullscreen") {
+        hdrIndex = 4;
+      }
+      auto hdr = ui::segmented({
+          .options = std::vector<ui::SegmentedOption>{
+              {.label = "Default"},
+              {.label = "Off"},
+              {.label = "On"},
+              {.label = "Auto"},
+              {.label = "Fullscreen"},
+          },
+          .selectedIndex = hdrIndex,
+          .fontSize = Style::fontSizeCaption * scale,
+          .scale = scale,
+          .compact = true,
+          .width = 360.0F * scale,
+          .onChange = [this, name = output.name](std::size_t index) {
+            static constexpr std::string_view kValues[] = {"", "off", "on", "auto", "fullscreen"};
+            setOutputString(name, "hdr", index < 5 ? kValues[index] : "");
+          },
+      });
+      addRow("HDR", std::move(hdr));
+
+      const int effectiveBitDepth = outputInt(output.name, "bit_depth").value_or(0);
+      auto bitDepth = ui::segmented({
+          .options = std::vector<ui::SegmentedOption>{
+              {.label = "Default"},
+              {.label = "8-bit"},
+              {.label = "10-bit"},
+          },
+          .selectedIndex = effectiveBitDepth == 8 ? 1 : effectiveBitDepth == 10 ? 2 : 0,
+          .fontSize = Style::fontSizeCaption * scale,
+          .scale = scale,
+          .compact = true,
+          .width = 260.0F * scale,
+          .onChange = [this, name = output.name](std::size_t index) {
+            if (index == 0) {
+              (void)m_outputsStore.remove(outputPath(name, "bit_depth"));
+              requestRebuild();
+            } else {
+              setOutputInt(name, "bit_depth", index == 1 ? 8 : 10);
+            }
+          },
+      });
+      addRow("Bit depth", std::move(bitDepth));
+
+      auto advancedToggles = ui::row({
+          .align = FlexAlign::Center,
+          .wrap = true,
+          .gap = Style::spaceMd * scale,
+      });
+      advancedToggles->addChild(makeLabel(
+          "Direct scanout", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      advancedToggles->addChild(ui::toggle({
+          .checked = outputBool(output.name, "direct_scanout", true),
+          .scale = scale,
+          .onChange = [this, name = output.name](bool value) { setOutputBool(name, "direct_scanout", value); },
+      }));
+      advancedToggles->addChild(makeLabel(
+          "Tearing", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      advancedToggles->addChild(ui::toggle({
+          .checked = outputBool(output.name, "tearing", false),
+          .scale = scale,
+          .onChange = [this, name = output.name](bool value) { setOutputBool(name, "tearing", value); },
+      }));
+      advancedToggles->addChild(makeLabel(
+          "Focus at startup", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      advancedToggles->addChild(ui::toggle({
+          .checked = outputBool(output.name, "focus_at_startup", false),
+          .scale = scale,
+          .onChange = [this, name = output.name](bool value) { setOutputBool(name, "focus_at_startup", value); },
+      }));
+      addRow("Advanced", std::move(advancedToggles));
+    }
+
+    page->addChild(std::move(card));
+  }
+
+  addFooter();
+  (void)renderer;
+  return page;
+}
+

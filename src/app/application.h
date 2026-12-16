@@ -1,7 +1,7 @@
 #pragma once
 
 #include "app/assets.h"
-#include "core/umbriel.h"
+#include "core/system/umbriel.h"
 
 #include "core/timer_manager.h"
 #include "render/core/async_texture_cache.h"

@@ -7,7 +7,7 @@
 #include "core/input/keybind_matcher.h"
 #include "core/log.h"
 #include "core/ui_strings.h"
-#include "core/umbriel.h"
+#include "core/system/umbriel.h"
 #include "render/codecs/codecs.h"
 #include "ui/controls/input.h"
 

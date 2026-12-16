@@ -1,16 +1,16 @@
-#include "core/cursor_theme.h"
-#include "core/cursors.h"
-#include "core/default_apps.h"
-#include "core/desktop_entry.h"
-#include "core/external_edits.h"
-#include "core/file_io.h"
-#include "core/gsettings.h"
-#include "core/icon_theme.h"
-#include "core/icons.h"
-#include "core/ini.h"
-#include "core/mime_apps.h"
-#include "core/settings_store.h"
-#include "core/xdg.h"
+#include "core/desktop/cursor_theme.h"
+#include "core/desktop/cursors.h"
+#include "core/desktop/default_apps.h"
+#include "core/desktop/desktop_entry.h"
+#include "core/system/external_edits.h"
+#include "core/storage/file_io.h"
+#include "core/system/gsettings.h"
+#include "core/desktop/icon_theme.h"
+#include "core/desktop/icons.h"
+#include "core/storage/ini.h"
+#include "core/desktop/mime_apps.h"
+#include "core/storage/settings_store.h"
+#include "core/system/xdg.h"
 
 #include <algorithm>
 #include <cstdint>
@@ -24,16 +24,11 @@
 #include <vector>
 #include <unistd.h>
 
+#include "test_support.h"
+
 namespace {
 
-  int g_failures = 0;
-
-  void expect(bool condition, std::string_view message) {
-    if (!condition) {
-      std::cerr << "FAIL: " << message << '\n';
-      ++g_failures;
-    }
-  }
+  using test_support::expect;
 
   void setEnv(std::string_view name, const std::filesystem::path& value) {
     (void)::setenv(std::string(name).c_str(), value.string().c_str(), 1);
@@ -887,6 +882,13 @@ namespace {
         "[Desktop Entry]\nType=Application\nName=Foo App\nGenericName=Foo\nIcon=foo\n"
         "MimeType=text/plain;image/png;\n"
     );
+    writeFile(
+        root / "app-dirs" / "real" / "target.desktop",
+        "[Desktop Entry]\nType=Application\nName=Linked App\n"
+    );
+    std::filesystem::create_symlink(
+        root / "app-dirs" / "real" / "target.desktop", first / "linked.desktop"
+    );
     writeFile(first / "dup.desktop", "[Desktop Entry]\nType=Application\nName=High\n");
     writeFile(second / "dup.desktop", "[Desktop Entry]\nType=Application\nName=Low\n");
     writeFile(first / "hidden.desktop", "[Desktop Entry]\nType=Application\nName=Hidden\nHidden=true\n");
@@ -905,6 +907,10 @@ namespace {
       expect(nested->mimeTypes == std::vector<std::string>{"text/plain", "image/png"}, "parses MIME types");
     }
 
+    expect(
+        desktop_entry::find(catalog, "linked.desktop") != nullptr,
+        "symlinked desktop file keeps its lexical ID"
+    );
     const desktop_entry::App* duplicate = desktop_entry::find(catalog, "dup.desktop");
     expect(duplicate != nullptr && duplicate->name == "High", "higher-precedence duplicate wins");
     expect(desktop_entry::find(catalog, "hidden.desktop") == nullptr, "Hidden desktop entry suppresses lower file");
@@ -1175,10 +1181,9 @@ int main() {
   testGSettingsUnavailable();
 
   std::filesystem::remove_all(root);
-  if (g_failures != 0) {
-    std::cerr << g_failures << " test(s) failed\n";
-    return 1;
+  const int rc = test_support::finish();
+  if (rc == 0) {
+    std::cout << "all desktop tests passed\n";
   }
-  std::cout << "all desktop tests passed\n";
-  return 0;
+  return rc;
 }
