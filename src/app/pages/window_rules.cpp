@@ -845,15 +845,15 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulePicker(float scale) {
 }
 
 
-std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "window", "Window Rules",
       "Managed rules match windows by app ID or title and override opening size, position, workspace, and "
       "live properties. Inherited rules stay in config.toml and are read-only here.",
@@ -868,8 +868,10 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
   const window_rules::Classification classification =
       window_rules::classifyEffective(m_windowRules);
   const std::string query = m_searchQuery;
+  Flex* pillRow = query.empty() ? addPillRow(header, scale) : nullptr;
+  auto& expanded = m_pageExpandedSections[Page::WindowRules];
 
-  Flex* status = addSection(*page, "Status", scale);
+  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
   addStatusRow(*status, "Managed rules", std::to_string(m_windowRules.managed.size()), scale);
   addStatusRow(*status, "Inherited rules", std::to_string(classification.inheritedCount), scale);
   addStatusRow(*status, "Effective rules", std::to_string(m_windowRules.effective.size()), scale);
@@ -907,12 +909,15 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
   ));
 
   if (m_windowRuleDraft.has_value()) {
-    Flex* editorCard = addSection(
-        *page, m_windowRuleEditIndex.has_value() ? "Edit window rule" : "New window rule", scale
-    );
+    const std::string editorTitle = m_windowRuleEditIndex.has_value() ? "Edit window rule" : "New window rule";
+    Node* editorCardNode = nullptr;
+    Flex* editorCard = addSection(*page, editorTitle, scale, &editorCardNode);
+    addJumpPill(pillRow, editorTitle, editorCardNode, scale);
     editorCard->addChild(buildWindowRuleEditor(scale));
   } else if (m_windowRulePickerOpen) {
-    Flex* pickerCard = addSection(*page, "Detect window", scale);
+    Node* pickerCardNode = nullptr;
+    Flex* pickerCard = addSection(*page, "Detect window", scale, &pickerCardNode);
+    addJumpPill(pillRow, "Detect window", pickerCardNode, scale);
     pickerCard->addChild(buildWindowRulePicker(scale));
   } else {
     std::vector<std::optional<std::size_t>> managedEffectiveIndices(m_windowRules.managed.size());
@@ -958,7 +963,7 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
           || StringUtils::containsInsensitive(rule.dump(), query);
     };
 
-    Flex* managedCard = addSection(*page, "Managed rules", scale);
+    Flex* managedCard = addPageSection(*page, pillRow, "Managed rules", "managed", expanded, scale, query.empty());
     managedCard->addChild(makeLabel(
         "Ordered top to bottom. Later managed rules win among managed rules; inherited rules can still win.",
         Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
@@ -1174,7 +1179,7 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
     }
     managedCard->addChild(std::move(managedActions));
 
-    Flex* inheritedCard = addSection(*page, "Inherited rules", scale);
+    Flex* inheritedCard = addPageSection(*page, pillRow, "Inherited rules", "inherited", expanded, scale, query.empty());
     inheritedCard->addChild(makeLabel(
         "These rules are defined in config.toml or another include. They are shown read-only and stay in "
         "the file that owns them.",

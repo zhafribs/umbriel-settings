@@ -113,14 +113,14 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildFilterRow(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildSidebar(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildContent(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildOverview(float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildGeneralPage(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildOverview(float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildGeneralPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildAppearancePage(
       Renderer& renderer, float scale, Flex& header
   );
   [[nodiscard]] std::unique_ptr<Node> buildInputPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildLayoutPage(Renderer& renderer, float scale, Flex& header);
-  [[nodiscard]] std::unique_ptr<Node> buildWindowRulesPage(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildWindowRulesPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRuleEditor(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRulePicker(float scale);
   void addWindowRuleField(
@@ -131,15 +131,15 @@ private:
       Flex& parent, const window_rules::RuleField& field, nlohmann::json& draft, float scale
   );
   void refreshWindowRuleWindows();
-  [[nodiscard]] std::unique_ptr<Node> buildHotCornersPage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildAutostartPage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildKeybindsPage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildIconsPage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildCursorsPage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildDefaultAppsPage(Renderer& renderer, float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildDisplaysPage(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildHotCornersPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildAutostartPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildKeybindsPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildIconsPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildCursorsPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildDefaultAppsPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildDisplaysPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildDisplayArrangement(float scale);
-  [[nodiscard]] std::unique_ptr<Node> buildAdvancedPage(Renderer& renderer, float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildAdvancedPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildSearchResults(float scale);
   [[nodiscard]] bool pageMatchesSearch(const PageInfo& info) const;
   void selectPage(Page page, bool clearSearch);

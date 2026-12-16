@@ -363,7 +363,7 @@ namespace settings_ui {
     parent.addChild(std::move(row));
   }
 
-  inline Flex* addSection(Flex& parent, std::string_view title, float scale) {
+  inline Flex* addSection(Flex& parent, std::string_view title, float scale, Node** cardOut = nullptr) {
     auto card = ui::column({
         .align = FlexAlign::Stretch,
         .gap = Style::spaceSm * scale,
@@ -375,6 +375,9 @@ namespace settings_ui {
     });
     card->addChild(makeLabel(title, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold));
     Flex* body = card.get();
+    if (cardOut != nullptr) {
+      *cardOut = card.get();
+    }
     parent.addChild(std::move(card));
     return body;
   }
@@ -491,6 +494,33 @@ namespace settings_ui {
       return addSection(parent, title, scale);
     }
     return addCollapsibleSection(parent, pillRow, title, key, expandedSet, scale);
+  }
+
+  inline void addJumpPill(Flex* pillRow, std::string_view title, Node* target, float scale) {
+    if (pillRow == nullptr || target == nullptr) {
+      return;
+    }
+    pillRow->addChild(ui::button({
+        .text = std::string(title),
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Default,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = [target, scale]() {
+          if (ScrollView* scrollView = findEnclosingScrollView(target)) {
+            scrollNodeToScrollViewTop(*scrollView, *target, Style::spaceMd * scale);
+          }
+        },
+    }));
+  }
+
+  inline Flex* addStatusSection(Flex& parent, Flex* pillRow, std::string_view title, float scale) {
+    Node* card = nullptr;
+    Flex* body = addSection(parent, title, scale, &card);
+    addJumpPill(pillRow, title, card, scale);
+    return body;
   }
 
 } // namespace settings_ui

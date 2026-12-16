@@ -2,21 +2,23 @@
 
 using namespace settings_ui;
 
-std::unique_ptr<Node> SettingsWindow::buildIconsPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildIconsPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "apps", "Icons",
       "Icon themes are read from the XDG icon directories. Noctalia follows GSettings and GTK, while Qt and "
       "KDE configuration is kept in sync only when those environments are detected.",
       scale
   ));
 
+  Flex* pillRow = m_searchQuery.empty() ? addPillRow(header, scale) : nullptr;
+  auto& expanded = m_pageExpandedSections[Page::Icons];
   const icons::EffectiveTheme effective = icons::effectiveTheme(m_iconThemes);
   const std::vector<icons::Target> detectedTargets = icons::targets();
   const auto knownTheme = [this](std::string_view id) {
@@ -28,7 +30,7 @@ std::unique_ptr<Node> SettingsWindow::buildIconsPage(Renderer& renderer, float s
         || StringUtils::containsInsensitive(name, query);
   };
 
-  Flex* status = addSection(*page, "Status", scale);
+  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
   addStatusRow(
       *status, "Effective theme", effective.theme.empty() ? "System default" : effective.theme, scale
   );
@@ -66,7 +68,7 @@ std::unique_ptr<Node> SettingsWindow::buildIconsPage(Renderer& renderer, float s
   }));
   status->addChild(std::move(rescanRow));
 
-  Flex* themesSection = addSection(*page, "Icon themes", scale);
+  Flex* themesSection = addPageSection(*page, pillRow, "Icon themes", "themes", expanded, scale, m_searchQuery.empty());
   themesSection->addChild(makeLabel(
       "Selecting a theme writes GTK settings, detected Qt/KDE targets, and the GSettings icon-theme override.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)

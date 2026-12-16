@@ -2,21 +2,23 @@
 
 using namespace settings_ui;
 
-std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "mouse-2", "Cursors",
       "Umbriel owns the live cursor through [input.cursor]. GTK settings and GSettings are synced so desktop "
       "applications follow the same theme and size.",
       scale
   ));
 
+  Flex* pillRow = m_searchQuery.empty() ? addPillRow(header, scale) : nullptr;
+  auto& expanded = m_pageExpandedSections[Page::Cursors];
   settings::Store savedCursorStore;
   bool savedCursorLoaded = false;
   if (!m_store.path().empty()) {
@@ -72,7 +74,7 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
 
   const bool managedCursor = m_store.contains("input.cursor.theme")
       || m_store.contains("input.cursor.size");
-  Flex* status = addSection(*page, "Status", scale);
+  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
   addStatusRow(*status, "Selected theme", systemDefaultLabel(), scale);
   addStatusRow(
       *status, "Live theme", effective.liveTheme.empty() ? "System default" : effective.liveTheme, scale
@@ -154,7 +156,7 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
   }));
   status->addChild(std::move(rescanRow));
 
-  Flex* themesSection = addSection(*page, "Cursor themes", scale);
+  Flex* themesSection = addPageSection(*page, pillRow, "Cursor themes", "themes", expanded, scale, m_searchQuery.empty());
   themesSection->addChild(makeLabel(
       "Selecting a theme writes Umbriel [input.cursor], GTK cursor keys, and the GSettings cursor theme.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
@@ -365,7 +367,7 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
     empty->addChild(std::move(actions));
   }
 
-  Flex* sizeSection = addSection(*page, "Size", scale);
+  Flex* sizeSection = addPageSection(*page, pillRow, "Size", "size", expanded, scale, m_searchQuery.empty());
   auto sizeRow = ui::row({
       .align = FlexAlign::Center,
       .gap = Style::spaceSm * scale,
@@ -397,7 +399,7 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
 
-  Flex* previewSection = addSection(*page, "Preview", scale);
+  Flex* previewSection = addPageSection(*page, pillRow, "Preview", "preview", expanded, scale, m_searchQuery.empty());
   const std::string previewTheme = m_cursorDraft.resetAll || m_cursorDraft.resetTheme || m_cursorDraft.theme.empty()
       ? effective.liveTheme
       : m_cursorDraft.theme;

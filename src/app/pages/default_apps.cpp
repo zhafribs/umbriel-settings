@@ -2,21 +2,23 @@
 
 using namespace settings_ui;
 
-std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "world", "Default Apps",
       "Only $XDG_CONFIG_HOME/mimeapps.list is written. Lower-precedence mimeapps files and desktop-entry "
       "MIME declarations remain read-only inputs.",
       scale
   ));
 
+  Flex* pillRow = m_searchQuery.empty() ? addPillRow(header, scale) : nullptr;
+  auto& expandedSections = m_pageExpandedSections[Page::DefaultApps];
   const std::string iconTheme = icons::effectiveTheme(m_iconThemes).theme;
   const std::vector<std::filesystem::path> overrides = mime_apps::desktopSpecificFiles();
   std::size_t explicitDefaults = 0;
@@ -69,7 +71,7 @@ std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, f
     });
   };
 
-  Flex* status = addSection(*page, "Status", scale);
+  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
   addStatusRow(*status, "MIME apps file", mime_apps::writablePath().string(), scale, true);
   addStatusRow(*status, "Desktop entries", std::to_string(m_appCatalog.apps.size()), scale);
   addStatusRow(*status, "Explicit defaults", std::to_string(explicitDefaults), scale);
@@ -158,7 +160,7 @@ std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, f
   };
 
   std::size_t visibleCategories = 0;
-  Flex* categories = addSection(*page, "Categories", scale);
+  Flex* categories = addPageSection(*page, pillRow, "Categories", "categories", expandedSections, scale, m_searchQuery.empty());
   for (const default_apps::Category& category : default_apps::categories()) {
     if (!expanded && !categoryMatches(category)) {
       continue;

@@ -133,22 +133,24 @@ void SettingsWindow::addGeneralToggle(
 }
 
 
-std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "adjustments", "General",
       "Session defaults that Umbriel reads at startup or on reload. Changes are staged here, validated with "
       "`umbriel config validate`, then written to the managed override file.",
       scale
   ));
 
-  Flex* compositor = addSection(*page, "Compositor", scale);
+  Flex* pillRow = addPillRow(header, scale);
+  auto& expanded = m_pageExpandedSections[Page::General];
+  Flex* compositor = addPageSection(*page, pillRow, "Compositor", "compositor", expanded, scale, true);
 
   {
     const bool overridden = m_store.contains("general.mod_key");
@@ -228,7 +230,7 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
       effectiveGeneralBool("general.xwayland", true), scale
   );
 
-  Flex* startup = addSection(*page, "Startup and focus", scale);
+  Flex* startup = addPageSection(*page, pillRow, "Startup and focus", "startup-focus", expanded, scale, true);
   addGeneralToggle(
       *startup, "general.show_cheatsheet", "Show keybind cheatsheet",
       "Open the cheatsheet when Umbriel starts.", effectiveGeneralBool("general.show_cheatsheet", true), scale
@@ -253,7 +255,7 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
   );
 
   if (m_showAdvanced) {
-    Flex* advanced = addSection(*page, "Xwayland and synchronization", scale);
+    Flex* advanced = addPageSection(*page, pillRow, "Xwayland and synchronization", "xwayland-sync", expanded, scale, true);
     addGeneralToggle(
         *advanced, "general.xwayland_native_resolution", "Xwayland native resolution",
         "Show X11 applications the physical resolution on scaled outputs. Changes require a restart.",
@@ -273,7 +275,9 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
     );
   }
 
-  Flex* integration = addSection(*page, "Configuration integration", scale);
+  Node* integrationCard = nullptr;
+  Flex* integration = addSection(*page, "Configuration integration", scale, &integrationCard);
+  addJumpPill(pillRow, "Integration", integrationCard, scale);
   addStatusRow(*integration, "Managed file", m_state.managedPath.string(), scale, true);
   addStatusRow(
       *integration, "Optional include",

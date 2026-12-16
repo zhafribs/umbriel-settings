@@ -15,7 +15,8 @@
 
 ## Sections and filters
 
-- Appearance, Input, and Layout & Workspaces pin the page heading and a compact jump-pill row above the scrolling sections, so the shortcuts stay reachable. Sections are collapsible cards that start collapsed; expansion is remembered per page for the session. Clicking a pill expands its card and scrolls it to the top, and clicking a card header toggles it.
+- Every page pins the notice, heading, and a compact jump-pill row above the scrolling sections, so the shortcuts stay reachable. Most pages include a Status/Summary pill that scrolls back to the top card. Content sections are collapsible cards that start collapsed; expansion is remembered per page for the session. Clicking a pill expands its card and scrolls it to the top, and clicking a card header toggles it.
+- Keybinds and Advanced keep their category/group filter pills in addition to the pinned shortcuts.
 - Hot Corners uses the same collapsible cards without jump pills.
 - Keybinds uses filter pills for All and each action group. Selecting a pill filters the list and the Showing count follows it.
 - Advanced uses category filter pills for All, Animation, Effects & theme, Rules, System, and Other, and keeps its lazy-loading schema cards.

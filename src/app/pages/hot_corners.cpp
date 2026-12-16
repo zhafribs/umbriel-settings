@@ -2,21 +2,22 @@
 
 using namespace settings_ui;
 
-std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "corner-down-right", "Hot Corners",
       "Each corner can run an Umbriel action or a spawn command after an optional delay. Disabled corners "
       "do nothing, and an empty action is ignored even when the corner is enabled.",
       scale
   ));
 
+  Flex* pillRow = m_searchQuery.empty() ? addPillRow(header, scale) : nullptr;
   const bool controlsEnabled =
       m_schemaError.empty() && m_hotCornersError.empty() && m_store.loaded();
   const auto storeValueFor = [this](std::string_view path) -> std::optional<nlohmann::json> {
@@ -62,7 +63,7 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
       ? (m_schema.version.empty() ? std::string("Loaded") : m_schema.version
             + (m_schema.revision.empty() ? std::string{} : " · " + m_schema.revision))
       : std::string("Unavailable");
-  Flex* status = addSection(*page, "Status", scale);
+  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
   addStatusRow(*status, "Schema", schemaLabel, scale, true);
   addStatusRow(*status, "Hot corner leaves", std::to_string(leaves.size()), scale);
   addStatusRow(*status, "Managed", std::to_string(managedCount), scale);
@@ -299,7 +300,7 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
       continue;
     }
     const std::string key = std::string("corner-") + corner.id;
-    Flex* card = addPageSection(*page, nullptr, corner.title, key, expanded, scale, !searching);
+    Flex* card = addPageSection(*page, pillRow, corner.title, key, expanded, scale, !searching);
     for (const schema::Option* option : rows) {
       addRow(*card, *option);
       ++visibleRows;

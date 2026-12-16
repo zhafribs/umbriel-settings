@@ -2,15 +2,15 @@
 
 using namespace settings_ui;
 
-std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "sparkles", "Advanced",
       "Browse the installed Umbriel schema. Safe scalar options are editable and staged through the managed "
       "file; keys owned by dedicated pages, file-managed lists, and unsupported types stay read-only with a "
@@ -128,7 +128,8 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
       ? (m_schema.version.empty() ? std::string("Loaded") : m_schema.version
             + (m_schema.revision.empty() ? std::string{} : " · " + m_schema.revision))
       : std::string("Unavailable");
-  Flex* status = addSection(*page, "Status", scale);
+  Node* statusCard = nullptr;
+  Flex* status = addSection(*page, "Status", scale, &statusCard);
   addStatusRow(*status, "Schema", schemaLabel, scale, true);
   addStatusRow(*status, "Schema options", std::to_string(counts.totalOptions), scale);
   addStatusRow(*status, "Editable leaves", std::to_string(counts.editableLeaves), scale);
@@ -213,10 +214,14 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
   const std::size_t advancedPillIndex = selectedTabIndex(Page::Advanced, advancedPillIds);
   const std::string advancedTab = advancedPillIds[advancedPillIndex];
   const bool advancedTabFilter = !searchActive && advancedTab != "all";
+  Flex* navRow = nullptr;
   if (!searchActive) {
-    page->addChild(buildPillRow(advancedTabs, advancedTab, scale, [this](std::string id) {
+    auto row = buildPillRow(advancedTabs, advancedTab, scale, [this](std::string id) {
       selectTab(Page::Advanced, std::move(id));
-    }));
+    });
+    navRow = row.get();
+    header.addChild(std::move(row));
+    addJumpPill(navRow, "Status", statusCard, scale);
   }
 
   if (!m_schemaError.empty()) {

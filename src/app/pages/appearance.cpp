@@ -108,7 +108,7 @@ std::unique_ptr<Node> SettingsWindow::buildAppearancePage(Renderer& renderer, fl
       ? (m_schema.version.empty() ? std::string("Loaded") : m_schema.version
             + (m_schema.revision.empty() ? std::string{} : " · " + m_schema.revision))
       : std::string("Unavailable");
-  Flex* status = addSection(*page, "Status", scale);
+  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
   addStatusRow(*status, "Schema", schemaLabel, scale, true);
   addStatusRow(
       *status, "Effective source", m_appearanceError.empty() ? "umbriel config get appearance --json"

@@ -2,18 +2,20 @@
 
 using namespace settings_ui;
 
-std::unique_ptr<Node> SettingsWindow::buildOverview(float scale) {
+std::unique_ptr<Node> SettingsWindow::buildOverview(float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
-  page->addChild(buildPageHero(
+  addGeneralNotice(header, scale);
+  header.addChild(buildPageHero(
       "settings", "Overview", "Compositor state, configuration paths, outputs, and palette", scale
   ));
 
-  Flex* environment = addSection(*page, "Environment", scale);
+  Flex* pillRow = addPillRow(header, scale);
+  auto& expanded = m_pageExpandedSections[Page::Overview];
+  Flex* environment = addPageSection(*page, pillRow, "Environment", "environment", expanded, scale, true);
   addStatusRow(
       *environment, "Compositor",
       m_state.compositorRunning ? (m_state.version.empty() ? "Umbriel" : m_state.version) : "Not detected",
@@ -51,7 +53,7 @@ std::unique_ptr<Node> SettingsWindow::buildOverview(float scale) {
   );
 
   if (m_showAdvanced) {
-    Flex* build = addSection(*page, "Build details", scale);
+    Flex* build = addPageSection(*page, pillRow, "Build details", "build-details", expanded, scale, true);
     addStatusRow(
         *build, "UI library",
         std::format("Noctalia noctalia-ui {} (vendored)", UMBRIEL_NOCTALIA_UI_VERSION), scale

@@ -2,15 +2,15 @@
 
 using namespace settings_ui;
 
-std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "rocket", "Autostart",
       "Commands run once when Umbriel starts. The managed list replaces the inherited list rather than "
       "appending to it; the first edit creates a managed copy. Changes take effect on the next startup "
@@ -18,6 +18,8 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
       scale
   ));
 
+  Flex* pillRow = addPillRow(header, scale);
+  auto& expanded = m_pageExpandedSections[Page::Autostart];
   std::vector<std::string> effectiveItems;
   bool effectivePresent = false;
   if (m_autostartError.empty()) {
@@ -79,7 +81,7 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
   const std::string effectiveCount =
       m_autostartError.empty() ? std::to_string(effectiveItems.size()) : std::string("Unavailable");
 
-  Flex* status = addSection(*page, "Status", scale);
+  Flex* status = addStatusSection(*page, pillRow, "Status", scale);
   addStatusRow(*status, "Effective commands", effectiveCount, scale);
   addStatusRow(*status, "Source", source, scale);
   addStatusRow(
@@ -136,7 +138,7 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
     page->addChild(std::move(notice));
   }
 
-  Flex* card = addSection(*page, "Startup commands", scale);
+  Flex* card = addPageSection(*page, pillRow, "Startup commands", "startup-commands", expanded, scale, true);
   auto sourceRow = ui::row({
       .align = FlexAlign::Center,
       .gap = Style::spaceSm * scale,

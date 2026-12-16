@@ -2,16 +2,16 @@
 
 using namespace settings_ui;
 
-std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
-  addKeybindNotice(*page, scale);
+  addGeneralNotice(header, scale);
+  addKeybindNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "keyboard", "Keybinds",
       "Every active binding, read from `umbriel config get keybinds --json` — the merged result of "
       "config.toml and every include. Managed overrides are written to umbriel-settings.toml.",
@@ -19,6 +19,8 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
   ));
 
   const bool searching = !m_searchQuery.empty();
+  Flex* pillRow = searching ? nullptr : addPillRow(header, scale);
+  auto& expanded = m_pageExpandedSections[Page::Keybinds];
   std::vector<const keybinds::Binding*> managedBindings;
   managedBindings.reserve(m_keybinds.bindings.size());
   std::vector<std::string> groups;
@@ -68,7 +70,7 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
     visibleBindings.push_back(&binding);
   }
 
-  Flex* summary = addSection(*page, "Summary", scale);
+  Flex* summary = addStatusSection(*page, pillRow, "Summary", scale);
   addStatusRow(*summary, "Active bindings", std::to_string(m_keybinds.bindings.size()), scale);
   addStatusRow(*summary, "Managed overrides", std::to_string(m_keybinds.managedCount), scale);
   if (m_keybinds.inactiveCount > 0) {
@@ -87,7 +89,7 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
 
-  Flex* add = addSection(*page, "Add a keybind", scale);
+  Flex* add = addPageSection(*page, pillRow, "Add a keybind", "add-keybind", expanded, scale, !searching);
   auto addRow = ui::row({
       .align = FlexAlign::Center,
       .gap = Style::spaceSm * scale,
@@ -222,7 +224,8 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
     const keybinds::Binding& binding = *bindingPtr;
     if (binding.group != currentGroup) {
       currentGroup = binding.group;
-      groupBody = addSection(*page, currentGroup, scale);
+      const std::string groupKey = "group-" + currentGroup;
+      groupBody = addPageSection(*page, pillRow, currentGroup, groupKey, expanded, scale, !searching);
     }
     if (groupBody == nullptr) {
       continue;

@@ -294,13 +294,12 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
   pageColumn->setMaxWidth(kContentMaxWidth * scale);
   content = static_cast<Flex*>(content->addChild(std::move(pageColumn)));
 
-  // Pages with jump pills pin their notice, hero, and pill row above the scroll
-  // so the section shortcuts stay reachable, like Noctalia Settings.
-  const bool pillPage = m_activePage == Page::Appearance || m_activePage == Page::Input
-      || m_activePage == Page::Layout;
+  // Pin the notice, hero, and section shortcut row above the scroll so the
+  // shortcuts stay reachable on every page, like Noctalia Settings.
+  const bool usesHeader = isContentSearchPage(m_activePage) || m_searchQuery.empty();
   std::unique_ptr<Node> host;
   Flex* header = nullptr;
-  if (pillPage) {
+  if (usesHeader) {
     auto column = ui::column({
         .align = FlexAlign::Stretch,
         .gap = Style::spaceMd * scale,
@@ -328,25 +327,25 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
       content->addChild(buildLayoutPage(renderer, scale, *header));
       break;
     case Page::WindowRules:
-      content->addChild(buildWindowRulesPage(renderer, scale));
+      content->addChild(buildWindowRulesPage(renderer, scale, *header));
       break;
     case Page::HotCorners:
-      content->addChild(buildHotCornersPage(renderer, scale));
+      content->addChild(buildHotCornersPage(renderer, scale, *header));
       break;
     case Page::Keybinds:
-      content->addChild(buildKeybindsPage(renderer, scale));
+      content->addChild(buildKeybindsPage(renderer, scale, *header));
       break;
     case Page::Icons:
-      content->addChild(buildIconsPage(renderer, scale));
+      content->addChild(buildIconsPage(renderer, scale, *header));
       break;
     case Page::Cursors:
-      content->addChild(buildCursorsPage(renderer, scale));
+      content->addChild(buildCursorsPage(renderer, scale, *header));
       break;
     case Page::DefaultApps:
-      content->addChild(buildDefaultAppsPage(renderer, scale));
+      content->addChild(buildDefaultAppsPage(renderer, scale, *header));
       break;
     case Page::Advanced:
-      content->addChild(buildAdvancedPage(renderer, scale));
+      content->addChild(buildAdvancedPage(renderer, scale, *header));
       break;
     case Page::Overview:
     case Page::General:
@@ -360,16 +359,16 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
   } else {
     switch (m_activePage) {
     case Page::Overview:
-      content->addChild(buildOverview(scale));
+      content->addChild(buildOverview(scale, *header));
       break;
     case Page::General:
-      content->addChild(buildGeneralPage(renderer, scale));
+      content->addChild(buildGeneralPage(renderer, scale, *header));
       break;
     case Page::Displays:
-      content->addChild(buildDisplaysPage(renderer, scale));
+      content->addChild(buildDisplaysPage(renderer, scale, *header));
       break;
     case Page::Autostart:
-      content->addChild(buildAutostartPage(renderer, scale));
+      content->addChild(buildAutostartPage(renderer, scale, *header));
       break;
     case Page::Appearance:
     case Page::Input:

@@ -411,15 +411,15 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
 }
 
 
-std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, float scale) {
+std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
 
-  addGeneralNotice(*page, scale);
+  addGeneralNotice(header, scale);
 
-  page->addChild(buildPageHero(
+  header.addChild(buildPageHero(
       "device-desktop", "Displays",
       "Output configuration is written to the per-machine umbriel-outputs.toml as [output.<connector>] overrides. "
       "Enable, mode, position, workspace inventory and minimum, scale, rotation, VRR, and advanced display "
@@ -427,10 +427,12 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
       scale
   ));
 
+  Flex* pillRow = addPillRow(header, scale);
+  auto& expanded = m_pageExpandedSections[Page::Displays];
   const toml::table* managedOutputs = m_outputsStore.getTable("output");
   const std::size_t managedOutputCount = managedOutputs != nullptr ? managedOutputs->size() : 0;
 
-  Flex* summary = addSection(*page, "Summary", scale);
+  Flex* summary = addStatusSection(*page, pillRow, "Summary", scale);
   addStatusRow(*summary, "Outputs", std::to_string(m_state.outputs.size()), scale);
   addStatusRow(*summary, "Managed output tables", std::to_string(managedOutputCount), scale);
   addStatusRow(*summary, "Source", "umbriel outputs --json", scale, true);
@@ -463,7 +465,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
   }));
   summary->addChild(std::move(summaryActions));
 
-  Flex* arrangement = addSection(*page, "Arrangement", scale);
+  Flex* arrangement = addPageSection(*page, pillRow, "Arrangement", "arrangement", expanded, scale, true);
   arrangement->addChild(makeLabel(
       "Drag a display to update its logical position. Edges snap when they align with another display.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
@@ -545,15 +547,8 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
       return false;
     }();
 
-    auto card = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceSm * scale,
-        .configure =
-            [scale](Flex& flex) {
-              flex.setCardStyle(scale, 0.4F);
-              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
-            },
-    });
+    const std::string outputKey = "output-" + output.name;
+    Flex* card = addPageSection(*page, pillRow, output.name, outputKey, expanded, scale, true);
     auto heading = ui::row({
         .align = FlexAlign::Center,
         .justify = FlexJustify::Start,
@@ -1000,7 +995,6 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
       addRow("Advanced", std::move(advancedToggles));
     }
 
-    page->addChild(std::move(card));
   }
 
   addFooter();
