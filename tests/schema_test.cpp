@@ -641,7 +641,7 @@ namespace {
     expect(hasField("match.app_id"), "field catalog includes match.app_id");
     expect(hasField("default_floating_size_px.width"), "field catalog includes pixel size leaf");
     expect(hasField("border_width"), "field catalog includes live appearance leaf");
-    expect(!hasField("border_color_focused"), "field catalog omits color fields");
+    expect(hasField("border_color_focused"), "field catalog includes color fields");
     expect(hasField("default_position.x"), "field catalog includes position leaves");
     const auto appId = std::ranges::find_if(fields, [](const window_rules::RuleField& field) {
       return field.key == "match.app_id";
@@ -1009,7 +1009,7 @@ namespace {
         expect(!meta.description.empty(), "appearance leaf has a description");
       }
     }
-    expect(paths.size() == 46, "appearance curated leaf count");
+    expect(paths.size() == 47, "appearance curated leaf count");
     expect(schema_meta::fieldMeta("appearance.border_width").unit == "px", "px unit");
     expect(schema_meta::fieldMeta("appearance.drag_opacity").unit.empty(), "factor unit");
     expect(schema_meta::fieldMeta("appearance.tab_bar.max_tabs").unit.empty(), "count unit");
@@ -1021,7 +1021,7 @@ namespace {
 
   void testInputMeta() {
     const auto& sections = schema_meta::inputSections();
-    expect(sections.size() == 8, "input section count");
+    expect(sections.size() == 9, "input section count");
 
     std::set<std::string> paths;
     std::set<std::string> sectionIds;
@@ -1034,7 +1034,7 @@ namespace {
         expect(!meta.description.empty(), "input leaf has a description");
       }
     }
-    expect(paths.size() == 52, "input curated leaf count");
+    expect(paths.size() == 66, "input curated leaf count");
     expect(schema_meta::fieldMeta("input.keyboard.repeat_rate").unit == "Hz", "repeat rate unit");
     expect(schema_meta::fieldMeta("input.keyboard.repeat_delay").unit == "ms", "repeat delay unit");
     expect(schema_meta::fieldMeta("input.drag_edge_scroll.delay_ms").unit == "ms", "drag delay unit");
@@ -1148,7 +1148,7 @@ namespace {
         expect(!meta.description.empty(), "layout leaf has a description");
       }
     }
-    expect(paths.size() == 34, "layout curated leaf count");
+    expect(paths.size() == 50, "layout curated leaf count");
     expect(schema_meta::fieldMeta("layout.gap").unit == "px", "layout gap unit");
     expect(schema_meta::fieldMeta("layout.struts.left").unit == "px", "strut unit");
     expect(schema_meta::fieldMeta("layout.master.default_width_fraction").unit.empty(), "fraction unit");
@@ -1193,7 +1193,7 @@ namespace {
     expect(ownerPage("general.autostart") == "Autostart", "autostart owner");
     expect(ownerPage("general.mod_key") == "General", "general mod key owner");
     expect(ownerPage("general.xwayland") == "General", "general xwayland owner");
-    expect(ownerPage("general.xwayland_primary_output").empty(), "primary output remains unowned");
+    expect(ownerPage("general.xwayland_primary_output") == "General", "primary output owner");
     expect(ownerPage("events.lid_close").empty(), "unowned scalar");
 
     expect(
@@ -1253,8 +1253,10 @@ namespace {
         "color theme reason wins"
     );
     expect(!readOnlyReason("events.lid_close", schema::Kind::String).has_value(), "safe scalar is editable");
-    expect(!readOnlyReason("general.xwayland_primary_output", schema::Kind::String).has_value(),
-           "primary output is editable");
+    expect(
+        readOnlyReason("general.xwayland_primary_output", schema::Kind::String) == "Owned by General",
+        "primary output is owned by General"
+    );
 
     expect(schema_meta::isEditableKind(schema::Kind::Bool), "bool editable");
     expect(schema_meta::isEditableKind(schema::Kind::Int), "int editable");
@@ -1384,8 +1386,8 @@ namespace {
     const schema::Option* primaryOutput = result.catalog.find("general.xwayland_primary_output");
     expect(
         primaryOutput != nullptr && schema_meta::isEditableKind(primaryOutput->kind)
-            && !schema_meta::readOnlyReason(primaryOutput->path, primaryOutput->kind).has_value(),
-        "primary output is an editable advanced scalar"
+            && schema_meta::ownerPage(primaryOutput->path) == "General",
+        "primary output is an editable General scalar"
     );
     const schema::Option* lidClose = result.catalog.find("events.lid_close");
     expect(

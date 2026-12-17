@@ -112,6 +112,9 @@ namespace {
     if (const auto release = tomlString(table->get("release")); release.has_value() && !release->empty()) {
       binding.release = *release;
     }
+    if (const auto submap = tomlString(table->get("submap")); submap.has_value() && !submap->empty()) {
+      binding.submap = *submap;
+    }
     binding.repeat = tomlBool(table->get("repeat"), true);
     binding.allowWhenLocked = tomlBool(table->get("allow_when_locked"), false);
     binding.allowWhenInhibited = tomlBool(table->get("allow_when_inhibited"), false);
@@ -137,6 +140,10 @@ namespace {
     const auto release = value.find("release");
     if (release != value.end() && release->is_string()) {
       binding.release = release->get<std::string>();
+    }
+    const auto submap = value.find("submap");
+    if (submap != value.end() && submap->is_string()) {
+      binding.submap = submap->get<std::string>();
     }
     binding.repeat = value.value("repeat", true);
     binding.allowWhenLocked = value.value("allow_when_locked", false);
@@ -543,6 +550,9 @@ namespace keybinds {
     }
     if (binding.hasRelease()) {
       table.insert("release", *binding.release);
+    }
+    if (binding.submap.has_value() && !binding.submap->empty()) {
+      table.insert("submap", *binding.submap);
     }
     if (!binding.repeat) {
       table.insert("repeat", false);

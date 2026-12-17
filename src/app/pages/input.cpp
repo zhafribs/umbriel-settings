@@ -41,7 +41,9 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
   const auto isHidden = [](std::string_view path) {
     return path == "input.cursor.theme" || path == "input.cursor.size"
         || path == "input.touchpad.scroll_factor.horizontal"
-        || path == "input.touchpad.scroll_factor.vertical";
+        || path == "input.touchpad.scroll_factor.vertical"
+        || path == "input.mouse.scroll_factor.horizontal"
+        || path == "input.mouse.scroll_factor.vertical";
   };
   std::vector<const schema::Option*> visibleLeaves;
   for (const schema::Option* option : m_schema.leaves("input")) {
@@ -181,10 +183,13 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
 
   const auto addScrollFactorRow = [&](Flex& body, const schema::Option& option) {
     const schema_meta::FieldMeta meta = schema_meta::fieldMeta(option.path);
-    const toml::node* parentNode = m_store.get(kInputScrollFactor);
+    const std::string factorPath(option.path);
+    const std::string horizontalPath = factorPath + ".horizontal";
+    const std::string verticalPath = factorPath + ".vertical";
+    const toml::node* parentNode = m_store.get(factorPath);
     const bool parentStored = parentNode != nullptr;
     const bool parentIsTable = parentStored && parentNode->is_table();
-    const bool childStored = m_store.contains(kInputScrollHorizontal) || m_store.contains(kInputScrollVertical);
+    const bool childStored = m_store.contains(horizontalPath) || m_store.contains(verticalPath);
     const bool managedAny = parentStored || childStored;
 
     int mode = 0;
@@ -192,26 +197,26 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
       mode = 2;
     } else if (parentStored) {
       mode = 1;
-    } else if (effectiveNumber(kInputScrollFactor).has_value()) {
+    } else if (effectiveNumber(factorPath).has_value()) {
       mode = 1;
-    } else if (effectiveNumber(kInputScrollHorizontal).has_value() || effectiveNumber(kInputScrollVertical).has_value()) {
+    } else if (effectiveNumber(horizontalPath).has_value() || effectiveNumber(verticalPath).has_value()) {
       mode = 2;
     }
 
-    const double uniformBase = effectiveNumber(kInputScrollFactor).value_or(1.0);
-    const double uniformValue = storeNumber(kInputScrollFactor).value_or(uniformBase);
+    const double uniformBase = effectiveNumber(factorPath).value_or(1.0);
+    const double uniformValue = storeNumber(factorPath).value_or(uniformBase);
     const double horizontalValue =
-        storeNumber(kInputScrollHorizontal).value_or(effectiveNumber(kInputScrollHorizontal).value_or(uniformValue));
+        storeNumber(horizontalPath).value_or(effectiveNumber(horizontalPath).value_or(uniformValue));
     const double verticalValue =
-        storeNumber(kInputScrollVertical).value_or(effectiveNumber(kInputScrollVertical).value_or(uniformValue));
+        storeNumber(verticalPath).value_or(effectiveNumber(verticalPath).value_or(uniformValue));
 
     schema_values::Resolution resolution = resolve(option);
     if (resolution.origin != schema_values::Origin::NotActive) {
       if (managedAny) {
         resolution.origin = schema_values::Origin::Managed;
-      } else if (m_inputBaseline.contains(std::string(kInputScrollFactor))
-                 || m_inputBaseline.contains(std::string(kInputScrollHorizontal))
-                 || m_inputBaseline.contains(std::string(kInputScrollVertical))) {
+      } else if (m_inputBaseline.contains(std::string(factorPath))
+                 || m_inputBaseline.contains(std::string(horizontalPath))
+                 || m_inputBaseline.contains(std::string(verticalPath))) {
         resolution.origin = schema_values::Origin::PendingReset;
       } else if (mode != 0) {
         resolution.origin = schema_values::Origin::Inherited;
@@ -224,18 +229,18 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
       m_applyNotice.clear();
       m_applyNoticeError = false;
     };
-    const auto stageUniform = [this, saveNotice](double value) {
-      (void)m_store.remove(kInputScrollHorizontal);
-      (void)m_store.remove(kInputScrollVertical);
-      m_store.setDouble(kInputScrollFactor, value);
+    const auto stageUniform = [this, saveNotice, factorPath, horizontalPath, verticalPath](double value) {
+      (void)m_store.remove(horizontalPath);
+      (void)m_store.remove(verticalPath);
+      m_store.setDouble(factorPath, value);
       saveNotice();
       requestRebuild();
     };
-    const auto stagePerAxis = [this, saveNotice](double horizontal, double vertical) {
+    const auto stagePerAxis = [this, saveNotice, factorPath, horizontalPath, verticalPath](double horizontal, double vertical) {
       toml::table table;
       table.insert("horizontal", horizontal);
       table.insert("vertical", vertical);
-      m_store.setTable(kInputScrollFactor, std::move(table));
+      m_store.setTable(factorPath, std::move(table));
       saveNotice();
       requestRebuild();
     };
@@ -275,10 +280,10 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
           .paddingH = Style::spaceSm * scale,
           .styleRadius = Style::radiusMd,
           .styleRadiusScale = scale,
-          .onClick = [this, saveNotice]() {
-            (void)m_store.remove(kInputScrollFactor);
-            (void)m_store.remove(kInputScrollHorizontal);
-            (void)m_store.remove(kInputScrollVertical);
+          .onClick = [this, saveNotice, factorPath, horizontalPath, verticalPath]() {
+            (void)m_store.remove(factorPath);
+            (void)m_store.remove(horizontalPath);
+            (void)m_store.remove(verticalPath);
             saveNotice();
             requestRebuild();
           },
@@ -297,14 +302,14 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
         .enabled = controlsEnabled,
         .onChange =
             [this, saveNotice, managedAny, mode, stageUniform, stagePerAxis, uniformValue,
-             horizontalValue, verticalValue](std::size_t index) {
+             horizontalValue, verticalValue, factorPath, horizontalPath, verticalPath](std::size_t index) {
               if (index == 0) {
                 if (!managedAny) {
                   return;
                 }
-                (void)m_store.remove(kInputScrollFactor);
-                (void)m_store.remove(kInputScrollHorizontal);
-                (void)m_store.remove(kInputScrollVertical);
+                (void)m_store.remove(factorPath);
+                (void)m_store.remove(horizontalPath);
+                (void)m_store.remove(verticalPath);
                 saveNotice();
                 requestRebuild();
                 return;
@@ -428,7 +433,9 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
       if (body == nullptr) {
         body = addPageSection(*page, pillRow, section.title, section.id, expanded, scale, !searching);
       }
-      if (path == kInputScrollFactor) {
+      const bool scrollFactor = path == "input.touchpad.scroll_factor"
+          || path == "input.mouse.scroll_factor";
+      if (scrollFactor) {
         addScrollFactorRow(*body, *option);
       } else {
         addRow(*body, *option, meta);

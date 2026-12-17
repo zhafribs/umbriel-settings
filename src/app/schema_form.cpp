@@ -693,6 +693,7 @@ namespace schema_form {
       return buildEnum(context);
 
     case schema::Kind::String:
+    case schema::Kind::Color:
       return buildString(context);
 
     case schema::Kind::FloatArray:

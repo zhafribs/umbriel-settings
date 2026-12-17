@@ -10,7 +10,7 @@ library from Noctalia Settings (vendored under `vendor/noctalia-ui/`).
 | `src/main.cpp` | Entry point and CLI argument parsing (`--page`). |
 | `src/app/application.*` | Wayland connection, window lifecycle, single-instance toggle. |
 | `src/app/window.*`, `chrome.cpp`, `window_internal.h` | Settings window state, chrome (header/sidebar/filter/content), shared UI helpers. |
-| `src/app/pages/` | One file per settings page; each defines `SettingsWindow::build*Page(...)`. |
+| `src/app/pages/` | One file per settings page (including `animations.cpp`); each defines `SettingsWindow::build*Page(...)`. |
 | `src/app/schema_form.*` | Renders controls for a schema option (bool, int, enum, path, etc.). |
 | `src/app/palette.*` | Loads the Noctalia palette JSON and installs UI colors. |
 | `src/core/schema/` | Parses live `umbriel config schema --json`: option model, curated metadata, value resolution. |

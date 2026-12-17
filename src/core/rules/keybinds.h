@@ -17,6 +17,7 @@ namespace keybinds {
     std::string chord;
     std::string action;
     std::optional<std::string> release;
+    std::optional<std::string> submap;
     bool repeat = true;
     bool allowWhenLocked = false;
     bool allowWhenInhibited = false;
@@ -32,8 +33,8 @@ namespace keybinds {
 
     [[nodiscard]] bool hasRelease() const noexcept { return release.has_value() && !release->empty(); }
     [[nodiscard]] bool isSimple() const noexcept {
-      return !action.empty() && !hasRelease() && repeat && !allowWhenLocked && !allowWhenInhibited
-          && !cooldownMs.has_value();
+      return !action.empty() && !hasRelease() && !submap.has_value() && repeat && !allowWhenLocked
+          && !allowWhenInhibited && !cooldownMs.has_value();
     }
   };
 

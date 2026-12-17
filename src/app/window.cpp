@@ -25,6 +25,12 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
       .description = "Borders, blur, shadows, title bars, tabs",
       .keywords = "appearance look theme border radius blur shadow title bar tab",
   };
+  static constexpr PageInfo kAnimations{
+      .title = "Animations",
+      .glyph = "sparkles",
+      .description = "Window, workspace, overview, and dialog animations",
+      .keywords = "animation animations motion duration curve spring bezier border dialogs windows overview scratchpad workspaces",
+  };
   static constexpr PageInfo kDisplays{
       .title = "Displays",
       .glyph = "device-desktop",
@@ -103,6 +109,8 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
     return kGeneral;
   case Page::Appearance:
     return kAppearance;
+  case Page::Animations:
+    return kAnimations;
   case Page::Displays:
     return kDisplays;
   case Page::Input:
@@ -131,11 +139,12 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
   return kOverview;
 }
 
-const std::array<SettingsWindow::Page, 14>& SettingsWindow::allPages() {
+const std::array<SettingsWindow::Page, 15>& SettingsWindow::allPages() {
   static constexpr auto kPages = std::to_array<Page>({
       Page::Overview,
       Page::General,
       Page::Appearance,
+      Page::Animations,
       Page::Displays,
       Page::Input,
       Page::Layout,
@@ -179,6 +188,7 @@ bool SettingsWindow::isContentSearchPage(Page page) {
     return true;
   case Page::Overview:
   case Page::General:
+  case Page::Animations:
   case Page::Displays:
   case Page::Autostart:
   case Page::Count:
@@ -215,6 +225,7 @@ bool SettingsWindow::initialize(
   reloadCursorThemes();
   reloadAppCatalog();
   loadSchema();
+  captureAnimationBaseline();
   captureAppearanceBaseline();
   captureInputBaseline();
   captureLayoutBaseline();
@@ -572,6 +583,7 @@ void SettingsWindow::resetGeneralPage() {
   static constexpr std::string_view kPaths[] = {
       "general.mod_key",
       "general.xwayland",
+      "general.xwayland_primary_output",
       "general.xwayland_native_resolution",
       "general.xwayland_xsettings",
       "general.nvidia_sync_workaround",
@@ -579,6 +591,9 @@ void SettingsWindow::resetGeneralPage() {
       "general.focus_on_activate",
       "general.attach_modal_dialogs",
       "general.honor_restored_maximize",
+      "events.lid_open",
+      "events.lid_close",
+      "screencast.disable_dynamic_confirmation",
   };
   for (const std::string_view path : kPaths) {
     (void)m_store.remove(path);
@@ -671,6 +686,8 @@ void SettingsWindow::resetDefaultAppsPage() {
 void SettingsWindow::loadSchema() {
   m_schema = {};
   m_schemaError.clear();
+  m_animationError.clear();
+  m_animationSnapshot = {};
   m_appearanceError.clear();
   m_appearanceSnapshot = {};
   m_inputError.clear();
@@ -687,6 +704,7 @@ void SettingsWindow::loadSchema() {
     return;
   }
   m_schema = std::move(result.catalog);
+  refreshAnimation();
   refreshAppearance();
   refreshInput();
   refreshLayout();
@@ -706,6 +724,30 @@ void SettingsWindow::refreshAppearance() {
 
 void SettingsWindow::captureAppearanceBaseline() {
   m_appearanceBaseline = schema_values::captureManagedValues(m_store, m_schema, "appearance");
+}
+
+void SettingsWindow::refreshAnimation() {
+  schema_values::Snapshot snapshot = schema_values::loadSection("animation");
+  if (!snapshot.ok()) {
+    m_animationError = snapshot.error;
+    m_animationSnapshot = {};
+    return;
+  }
+  m_animationError.clear();
+  m_animationSnapshot = std::move(snapshot);
+}
+
+void SettingsWindow::captureAnimationBaseline() {
+  m_animationBaseline = schema_values::captureManagedValues(m_store, m_schema, "animation");
+}
+
+void SettingsWindow::resetAnimationPage() {
+  const std::size_t removed = schema_values::resetAnimation(m_store, m_schema);
+  m_applyNotice = removed > 0
+      ? "Animation overrides are staged for removal. Review and press Apply."
+      : "No managed Animation keys were present to remove.";
+  m_applyNoticeError = false;
+  requestRebuild();
 }
 
 void SettingsWindow::resetAppearancePage() {
@@ -991,6 +1033,7 @@ void SettingsWindow::reloadManagedStore() {
 
   m_keybindModKey = effectiveModKey().value_or("Super");
   loadSchema();
+  captureAnimationBaseline();
   captureAppearanceBaseline();
   captureInputBaseline();
   captureLayoutBaseline();
@@ -1236,6 +1279,8 @@ void SettingsWindow::applyChanges() {
     } else {
       m_keybindModKey = effectiveModKey().value_or("Super");
       reloadKeybinds();
+      refreshAnimation();
+      captureAnimationBaseline();
       refreshAppearance();
       captureAppearanceBaseline();
       refreshInput();
@@ -1461,7 +1506,9 @@ void SettingsWindow::bindAvailableAction(std::string_view action, std::string_vi
   requestRebuild();
 }
 
-void SettingsWindow::commitKeybindAction(std::string_view chord, std::string_view action) {
+void SettingsWindow::commitKeybindAction(
+    std::string_view chord, std::string_view action, std::string_view release, std::string_view submap
+) {
   const std::string trimmed = StringUtils::trim(action);
   if (trimmed.empty()) {
     m_keybindNotice = "An action cannot be empty.";
@@ -1479,12 +1526,18 @@ void SettingsWindow::commitKeybindAction(std::string_view chord, std::string_vie
 
   keybinds::Binding updated = *it;
   updated.action = trimmed;
+  const std::string trimmedRelease = StringUtils::trim(release);
+  updated.release = trimmedRelease.empty() ? std::nullopt : std::optional<std::string>(trimmedRelease);
+  const std::string trimmedSubmap = StringUtils::trim(submap);
+  updated.submap = trimmedSubmap.empty() ? std::nullopt : std::optional<std::string>(trimmedSubmap);
   updated.managed = true;
   updated.actionShadowed = false;
   updated.activeAction.clear();
   keybinds::writeBinding(m_store, updated);
   m_editingKeybindChord.clear();
   m_editingKeybindAction.clear();
+  m_editingKeybindRelease.clear();
+  m_editingKeybindSubmap.clear();
   m_keybindNotice = "Keybind staged. Press Apply to write it to the managed settings file.";
   m_keybindNoticeError = false;
   reloadKeybinds();

@@ -278,6 +278,16 @@ namespace schema_values {
     return removed;
   }
 
+  std::size_t resetAnimation(settings::Store& store, const schema::Catalog& catalog) {
+    std::size_t removed = 0;
+    for (const schema::Option* option : catalog.leaves("animation")) {
+      if (store.remove(option->path)) {
+        ++removed;
+      }
+    }
+    return removed;
+  }
+
   std::size_t resetHotCorners(settings::Store& store, const schema::Catalog& catalog) {
     std::size_t removed = 0;
     for (const schema::Option* option : catalog.leaves("hot_corners")) {

@@ -334,9 +334,11 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
         .paddingH = Style::spaceSm * scale,
         .radius = Style::scaledRadiusMd(scale),
         .onClick =
-            [this, chord = binding.chord, action = binding.action]() {
-              m_editingKeybindChord = chord;
-              m_editingKeybindAction = action;
+            [this, binding]() {
+              m_editingKeybindChord = binding.chord;
+              m_editingKeybindAction = binding.action;
+              m_editingKeybindRelease = binding.release.value_or("");
+              m_editingKeybindSubmap = binding.submap.value_or("");
               requestRebuild();
             },
     }));
@@ -357,6 +359,11 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
     row->addChild(std::move(top));
 
     if (!m_editingKeybindChord.empty() && m_editingKeybindChord == binding.chord) {
+      auto editBox = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = Style::spaceXs * scale,
+          .fillWidth = true,
+      });
       auto editRow = ui::row({
           .align = FlexAlign::Center,
           .gap = Style::spaceXs * scale,
@@ -374,6 +381,30 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
           .flexGrow = 1.0F,
           .onChange = [this](const std::string& value) { m_editingKeybindAction = value; },
       }));
+      editRow->addChild(ui::input({
+          .out = &m_keybindEditReleaseInput,
+          .value = m_editingKeybindRelease,
+          .placeholder = "Release action (optional)",
+          .fontSize = Style::fontSizeCaption * scale,
+          .controlHeight = Style::controlHeightSm * scale,
+          .horizontalPadding = Style::spaceSm * scale,
+          .clearButtonEnabled = true,
+          .height = Style::controlHeightSm * scale,
+          .flexGrow = 1.0F,
+          .onChange = [this](const std::string& value) { m_editingKeybindRelease = value; },
+      }));
+      editRow->addChild(ui::input({
+          .out = &m_keybindEditSubmapInput,
+          .value = m_editingKeybindSubmap,
+          .placeholder = "Submap (optional)",
+          .fontSize = Style::fontSizeCaption * scale,
+          .controlHeight = Style::controlHeightSm * scale,
+          .horizontalPadding = Style::spaceSm * scale,
+          .clearButtonEnabled = true,
+          .width = 130.0F * scale,
+          .height = Style::controlHeightSm * scale,
+          .onChange = [this](const std::string& value) { m_editingKeybindSubmap = value; },
+      }));
       editRow->addChild(ui::button({
           .text = "Save",
           .fontSize = Style::fontSizeMini * scale,
@@ -384,9 +415,15 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
           .radius = Style::scaledRadiusMd(scale),
           .onClick =
               [this, chord = binding.chord]() {
-                const std::string value =
+                const std::string action =
                     m_keybindEditInput != nullptr ? m_keybindEditInput->value() : m_editingKeybindAction;
-                commitKeybindAction(chord, value);
+                const std::string release = m_keybindEditReleaseInput != nullptr
+                    ? m_keybindEditReleaseInput->value()
+                    : m_editingKeybindRelease;
+                const std::string submap = m_keybindEditSubmapInput != nullptr
+                    ? m_keybindEditSubmapInput->value()
+                    : m_editingKeybindSubmap;
+                commitKeybindAction(chord, action, release, submap);
               },
       }));
       editRow->addChild(ui::button({
@@ -401,10 +438,78 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
               [this]() {
                 m_editingKeybindChord.clear();
                 m_editingKeybindAction.clear();
+                m_editingKeybindRelease.clear();
+                m_editingKeybindSubmap.clear();
                 requestRebuild();
               },
       }));
-      row->addChild(std::move(editRow));
+      editBox->addChild(std::move(editRow));
+
+      const auto updateOptions = [this, binding](
+                                     bool repeat, bool locked, bool inhibited,
+                                     std::optional<int> cooldown
+                                 ) {
+        if (!m_store.loaded()) {
+          return;
+        }
+        keybinds::Binding updated = binding;
+        updated.repeat = repeat;
+        updated.allowWhenLocked = locked;
+        updated.allowWhenInhibited = inhibited;
+        updated.cooldownMs = cooldown;
+        updated.managed = true;
+        keybinds::writeBinding(m_store, updated);
+        m_keybindNotice = "Keybind options staged. Press Apply to write them to the managed settings file.";
+        m_keybindNoticeError = false;
+        reloadKeybinds();
+        requestRebuild();
+      };
+      auto optionsRow = ui::row({
+          .align = FlexAlign::Center,
+          .wrap = true,
+          .gap = Style::spaceMd * scale,
+          .fillWidth = true,
+      });
+      const auto addOptionToggle = [&](std::string_view label, bool checked,
+                                       std::function<void(bool)> onChange) {
+        optionsRow->addChild(ui::checkbox({
+            .checked = checked,
+            .scale = scale,
+            .onChange = std::move(onChange),
+        }));
+        optionsRow->addChild(makeLabel(
+            label, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+        ));
+      };
+      addOptionToggle("Repeat", binding.repeat, [updateOptions, binding](bool value) {
+        updateOptions(value, binding.allowWhenLocked, binding.allowWhenInhibited, binding.cooldownMs);
+      });
+      addOptionToggle("Allow when locked", binding.allowWhenLocked, [updateOptions, binding](bool value) {
+        updateOptions(binding.repeat, value, binding.allowWhenInhibited, binding.cooldownMs);
+      });
+      addOptionToggle("Allow when inhibited", binding.allowWhenInhibited, [updateOptions, binding](bool value) {
+        updateOptions(binding.repeat, binding.allowWhenLocked, value, binding.cooldownMs);
+      });
+      optionsRow->addChild(makeLabel(
+          "Cooldown", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      optionsRow->addChild(ui::stepper({
+          .minValue = 0,
+          .maxValue = 60000,
+          .step = 50,
+          .value = binding.cooldownMs.value_or(0),
+          .scale = scale,
+          .valueSuffix = " ms",
+          .width = 150.0F * scale,
+          .onValueCommitted = [updateOptions, binding](int value) {
+            updateOptions(
+                binding.repeat, binding.allowWhenLocked, binding.allowWhenInhibited,
+                value > 0 ? std::optional<int>(value) : std::nullopt
+            );
+          },
+      }));
+      editBox->addChild(std::move(optionsRow));
+      row->addChild(std::move(editBox));
     }
 
     groupBody->addChild(std::move(row));

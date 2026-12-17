@@ -10,3 +10,8 @@
 Edits are staged. **Apply** validates and writes; **Discard** drops pending edits; **Reset Page** in the filter row (with confirmation) stages removal of all managed General keys. The first section opens by default.
 
 [All pages](README.md)
+
+## Events & screencast
+
+- Lid open/close command fields (`events.lid_open`, `events.lid_close`).
+- `screencast.disable_dynamic_confirmation` toggle.

@@ -31,6 +31,8 @@ namespace {
          {.label = "Blur", .unit = "", .description = "Enable background blur."}},
         {"appearance.blur.optimized",
          {.label = "Optimized blur", .unit = "", .description = "Use the optimized blur path."}},
+        {"appearance.blur.client_requests",
+         {.label = "Client blur requests", .unit = "", .description = "Allow clients to request background blur."}},
         {"appearance.blur.passes",
          {.label = "Blur passes", .unit = "", .description = "Number of blur passes."}},
         {"appearance.blur.radius",
@@ -141,6 +143,14 @@ namespace {
           .description = "Pointer distance allowed before focus follows the mouse."}},
         {"input.focus.hover_raises",
          {.label = "Hover raises", .unit = "", .description = "Raise windows when the pointer hovers over them."}},
+        {"input.focus.hover_raise_delay_ms",
+         {.label = "Hover raise delay", .unit = "ms", .description = "Delay before hovering raises a window."}},
+        {"input.focus.refocus_raises",
+         {.label = "Refocus raises", .unit = "", .description = "Raise a window when it regains focus."}},
+        {"input.tiled_edge_resize",
+         {.label = "Tiled edge resize", .unit = "", .description = "Allow resizing tiled windows by dragging their edges."}},
+        {"input.x11_input_allow",
+         {.label = "Allow X11 input", .unit = "", .description = "Allow X11 clients to receive input events."}},
         {"input.client_window_drag",
          {.label = "Client window drag", .unit = "", .description = "Allow clients to request interactive window dragging."}},
         {"input.middle_click_paste",
@@ -166,8 +176,8 @@ namespace {
         {"input.mouse.scroll_button_lock",
          {.label = "Scroll button lock", .unit = "",
           .description = "Keep scroll-button mode active until pressed again."}},
-        {"input.mouse.scroll_wheel_step",
-         {.label = "Wheel step", .unit = "px", .description = "Distance moved per wheel step."}},
+        {"input.mouse.scroll_factor",
+         {.label = "Scroll factor", .unit = "", .description = "Scroll speed factor for the mouse."}},
 
         {"input.touchpad.enabled",
          {.label = "Touchpad", .unit = "", .description = "Enable the touchpad."}},
@@ -230,6 +240,25 @@ namespace {
          {.label = "Hide on touch", .unit = "", .description = "Hide the cursor on touch input."}},
         {"input.cursor.hide_timeout_ms",
          {.label = "Hide timeout", .unit = "ms", .description = "Delay before the cursor is hidden."}},
+        {"input.cursor.warp_on_open",
+         {.label = "Warp on open", .unit = "", .description = "Move the pointer to a newly opened window."}},
+
+        {"input.touchpad.gestures.three_finger.up",
+         {.label = "Three-finger up", .unit = "", .description = "Action for a three-finger swipe up."}},
+        {"input.touchpad.gestures.three_finger.down",
+         {.label = "Three-finger down", .unit = "", .description = "Action for a three-finger swipe down."}},
+        {"input.touchpad.gestures.three_finger.left",
+         {.label = "Three-finger left", .unit = "", .description = "Action for a three-finger swipe left."}},
+        {"input.touchpad.gestures.three_finger.right",
+         {.label = "Three-finger right", .unit = "", .description = "Action for a three-finger swipe right."}},
+        {"input.touchpad.gestures.four_finger.up",
+         {.label = "Four-finger up", .unit = "", .description = "Action for a four-finger swipe up."}},
+        {"input.touchpad.gestures.four_finger.down",
+         {.label = "Four-finger down", .unit = "", .description = "Action for a four-finger swipe down."}},
+        {"input.touchpad.gestures.four_finger.left",
+         {.label = "Four-finger left", .unit = "", .description = "Action for a four-finger swipe left."}},
+        {"input.touchpad.gestures.four_finger.right",
+         {.label = "Four-finger right", .unit = "", .description = "Action for a four-finger swipe right."}},
 
         {"input.drag_edge_scroll.enabled",
          {.label = "Drag edge scroll", .unit = "", .description = "Scroll by dragging at the workspace edge."}},
@@ -270,6 +299,8 @@ namespace {
         {"layout.scrolling.default_extent_fraction",
          {.label = "Default extent fraction", .unit = "",
           .description = "Default extent for scrolling windows."}},
+        {"layout.scrolling.scroll_step",
+         {.label = "Scroll step", .unit = "px", .description = "Distance moved per scroll step."}},
 
         {"layout.dwindle.preserve_split",
          {.label = "Preserve split", .unit = "",
@@ -289,6 +320,22 @@ namespace {
 
         {"layout.stacking.drop_zones",
          {.label = "Drop zones", .unit = "", .description = "Show drop zones while dragging windows."}},
+        {"layout.stacking.drop_zone_actions.top",
+         {.label = "Drop zone: top", .unit = "", .description = "Action when dropping on the top zone."}},
+        {"layout.stacking.drop_zone_actions.bottom",
+         {.label = "Drop zone: bottom", .unit = "", .description = "Action when dropping on the bottom zone."}},
+        {"layout.stacking.drop_zone_actions.left",
+         {.label = "Drop zone: left", .unit = "", .description = "Action when dropping on the left zone."}},
+        {"layout.stacking.drop_zone_actions.right",
+         {.label = "Drop zone: right", .unit = "", .description = "Action when dropping on the right zone."}},
+        {"layout.stacking.drop_zone_actions.top_left",
+         {.label = "Drop zone: top left", .unit = "", .description = "Action when dropping on the top-left zone."}},
+        {"layout.stacking.drop_zone_actions.top_right",
+         {.label = "Drop zone: top right", .unit = "", .description = "Action when dropping on the top-right zone."}},
+        {"layout.stacking.drop_zone_actions.bottom_left",
+         {.label = "Drop zone: bottom left", .unit = "", .description = "Action when dropping on the bottom-left zone."}},
+        {"layout.stacking.drop_zone_actions.bottom_right",
+         {.label = "Drop zone: bottom right", .unit = "", .description = "Action when dropping on the bottom-right zone."}},
 
         {"layout.tabs.default_display",
          {.label = "Default display", .unit = "", .description = "Display mode for new tab groups."}},
@@ -314,12 +361,27 @@ namespace {
         {"workspaces.back_and_forth",
          {.label = "Back and forth", .unit = "",
           .description = "Toggle between the current and previous workspace."}},
+        {"workspaces.cross_output_switch",
+         {.label = "Cross-output switch", .unit = "",
+          .description = "Whether switching workspace moves focus or pulls the workspace."}},
         {"workspaces.empty_above",
          {.label = "Empty above", .unit = "",
           .description = "Keep an empty workspace above occupied ones."}},
 
         {"overview.background_blur",
          {.label = "Background blur", .unit = "", .description = "Blur the background behind the overview."}},
+        {"overview.close_buttons",
+         {.label = "Close buttons", .unit = "", .description = "Show close buttons on overview cards."}},
+        {"overview.right_button_pan",
+         {.label = "Right button pan", .unit = "", .description = "Pan the overview with the right mouse button."}},
+        {"overview.spread.all_outputs",
+         {.label = "Spread: all outputs", .unit = "", .description = "Spread workspaces across all outputs in overview."}},
+        {"overview.spread.all_workspaces",
+         {.label = "Spread: all workspaces", .unit = "", .description = "Spread all workspaces in overview."}},
+        {"overview.spread.workspace_strip",
+         {.label = "Spread: workspace strip", .unit = "", .description = "Spread the workspace strip in overview."}},
+        {"overview.titles",
+         {.label = "Titles", .unit = "", .description = "Show workspace titles in overview."}},
         {"overview.zoom",
          {.label = "Zoom", .unit = "", .description = "Overview zoom level."}},
         {"overview.scroll_factor_horizontal",
@@ -488,6 +550,7 @@ namespace schema_meta {
             .paths = {
                 "appearance.blur.enabled",
                 "appearance.blur.optimized",
+                "appearance.blur.client_requests",
                 "appearance.blur.passes",
                 "appearance.blur.radius",
                 "appearance.blur.noise",
@@ -573,7 +636,11 @@ namespace schema_meta {
                 "input.focus.follows_mouse",
                 "input.focus.follows_mouse_max_scroll",
                 "input.focus.hover_raises",
+                "input.focus.hover_raise_delay_ms",
+                "input.focus.refocus_raises",
                 "input.client_window_drag",
+                "input.tiled_edge_resize",
+                "input.x11_input_allow",
                 "input.middle_click_paste",
                 "input.mod_right_double_click",
                 "input.window_drag_toggle",
@@ -589,7 +656,7 @@ namespace schema_meta {
                 "input.mouse.left_handed",
                 "input.mouse.scroll_button",
                 "input.mouse.scroll_button_lock",
-                "input.mouse.scroll_wheel_step",
+                "input.mouse.scroll_factor",
             },
         },
         Section{
@@ -610,6 +677,20 @@ namespace schema_meta {
                 "input.touchpad.scroll_method",
                 "input.touchpad.click_method",
                 "input.touchpad.tap_button_map",
+            },
+        },
+        Section{
+            .id = "gestures",
+            .title = "Touchpad gestures",
+            .paths = {
+                "input.touchpad.gestures.three_finger.up",
+                "input.touchpad.gestures.three_finger.down",
+                "input.touchpad.gestures.three_finger.left",
+                "input.touchpad.gestures.three_finger.right",
+                "input.touchpad.gestures.four_finger.up",
+                "input.touchpad.gestures.four_finger.down",
+                "input.touchpad.gestures.four_finger.left",
+                "input.touchpad.gestures.four_finger.right",
             },
         },
         Section{
@@ -639,7 +720,9 @@ namespace schema_meta {
                 "input.cursor.hardware_cursor",
                 "input.cursor.follows_focus",
                 "input.cursor.hide_when_typing",
+                "input.cursor.hide_on_touch",
                 "input.cursor.hide_timeout_ms",
+                "input.cursor.warp_on_open",
             },
         },
         Section{
@@ -677,6 +760,7 @@ namespace schema_meta {
                 "layout.scrolling.center_focused",
                 "layout.scrolling.center_on_overview_select",
                 "layout.scrolling.default_extent_fraction",
+                "layout.scrolling.scroll_step",
             },
         },
         Section{
@@ -702,6 +786,14 @@ namespace schema_meta {
             .title = "Stacking",
             .paths = {
                 "layout.stacking.drop_zones",
+                "layout.stacking.drop_zone_actions.top",
+                "layout.stacking.drop_zone_actions.bottom",
+                "layout.stacking.drop_zone_actions.left",
+                "layout.stacking.drop_zone_actions.right",
+                "layout.stacking.drop_zone_actions.top_left",
+                "layout.stacking.drop_zone_actions.top_right",
+                "layout.stacking.drop_zone_actions.bottom_left",
+                "layout.stacking.drop_zone_actions.bottom_right",
             },
         },
         Section{
@@ -730,6 +822,7 @@ namespace schema_meta {
             .title = "Workspaces",
             .paths = {
                 "workspaces.back_and_forth",
+                "workspaces.cross_output_switch",
                 "workspaces.empty_above",
             },
         },
@@ -738,6 +831,12 @@ namespace schema_meta {
             .title = "Overview",
             .paths = {
                 "overview.background_blur",
+                "overview.close_buttons",
+                "overview.right_button_pan",
+                "overview.spread.all_outputs",
+                "overview.spread.all_workspaces",
+                "overview.spread.workspace_strip",
+                "overview.titles",
                 "overview.zoom",
                 "overview.scroll_factor_horizontal",
                 "overview.scroll_factor_vertical",
@@ -773,9 +872,18 @@ namespace schema_meta {
   FieldMeta autoMeta(std::string_view path) {
     const std::size_t dot = path.rfind('.');
     const std::string_view leaf = dot == std::string_view::npos ? path : path.substr(dot + 1);
+    std::string label = titleCase(leaf);
+    std::string unit = autoUnit(path);
+    if (label.ends_with(" Ms") && leaf.ends_with("_ms")) {
+      label.erase(label.size() - 3);
+      unit = "ms";
+    } else if (label.ends_with(" Px") && leaf.ends_with("_px")) {
+      label.erase(label.size() - 3);
+      unit = "px";
+    }
     return {
-        .label = titleCase(leaf),
-        .unit = autoUnit(path),
+        .label = std::move(label),
+        .unit = std::move(unit),
         .description = {},
     };
   }
@@ -826,7 +934,7 @@ namespace schema_meta {
     const std::string_view generalLeaf =
         path.starts_with("general.") ? path.substr(std::string_view("general.").size()) : path;
     for (const std::string_view key :
-         {"mod_key", "xwayland", "xwayland_native_resolution",
+         {"mod_key", "xwayland", "xwayland_primary_output", "xwayland_native_resolution",
           "xwayland_xsettings", "nvidia_sync_workaround", "show_cheatsheet",
           "focus_on_activate", "attach_modal_dialogs", "honor_restored_maximize"}) {
       if (generalLeaf == key) {

@@ -9,7 +9,7 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 > running `umbriel-settings` while it is already open toggles it closed (like
 > Noctalia Settings).
 
-**Version 0.2.0.** Settings pages: General, Appearance, Input, Layout & Workspaces, Window Rules, Advanced, Hot Corners, Autostart, Keybinds, Displays, Icons, Cursors, and Default Apps.
+**Version 0.2.0.** Settings pages: General, Appearance, Animations, Input, Layout & Workspaces, Window Rules, Advanced, Hot Corners, Autostart, Keybinds, Displays, Icons, Cursors, and Default Apps.
 
 ## Quick start
 

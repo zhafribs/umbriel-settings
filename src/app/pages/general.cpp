@@ -156,7 +156,8 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
 
   Flex* pillRow = addPillRow(header, scale);
   auto& expanded = expandedSections(Page::General, "compositor");
-  const bool compositorOverridden = m_store.contains("general.mod_key") || m_store.contains("general.xwayland");
+  const bool compositorOverridden = m_store.contains("general.mod_key") || m_store.contains("general.xwayland")
+      || m_store.contains("general.xwayland_primary_output");
   const bool startupOverridden = m_store.contains("general.show_cheatsheet")
       || m_store.contains("general.focus_on_activate")
       || m_store.contains("general.attach_modal_dialogs")
@@ -250,6 +251,89 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
         "Start Xwayland lazily for X11 applications. Changes require a compositor restart.",
         effectiveGeneralBool("general.xwayland", true), scale
     );
+    if (!m_showOverriddenOnly || m_store.contains("general.xwayland_primary_output")) {
+      const bool overridden = m_store.contains("general.xwayland_primary_output");
+      std::string value;
+      if (const toml::node* node = m_store.get("general.xwayland_primary_output"); node != nullptr) {
+        value = node->value<std::string>().value_or("");
+      } else {
+        value = generalValues().xwaylandPrimaryOutput;
+      }
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .justify = FlexJustify::SpaceBetween,
+          .gap = Style::spaceSm * scale,
+          .paddingV = 2.0F * scale,
+          .minHeight = Style::controlHeight * scale,
+          .fillWidth = true,
+      });
+      auto text = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = Style::spaceXs * scale,
+          .flexGrow = 1.0F,
+      });
+      text->addChild(makeLabel(
+          "Primary Xwayland output", Style::fontSizeBody * scale,
+          colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+      ));
+      text->addChild(makeLabel(
+          "Output name Xwayland treats as primary; empty uses the compositor default.",
+          Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      row->addChild(std::move(text));
+      auto actions = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceSm * scale,
+      });
+      if (overridden) {
+        actions->addChild(ui::button({
+            .text = "Reset",
+            .fontSize = Style::fontSizeCaption * scale,
+            .variant = ButtonVariant::Ghost,
+            .minHeight = Style::controlHeightSm * scale,
+            .paddingV = Style::spaceXs * scale,
+            .paddingH = Style::spaceSm * scale,
+            .styleRadius = Style::radiusMd,
+            .styleRadiusScale = scale,
+            .onClick = [this]() {
+              if (!m_store.loaded()) {
+                return;
+              }
+              (void)m_store.remove("general.xwayland_primary_output");
+              m_applyNotice.clear();
+              m_applyNoticeError = false;
+              requestRebuild();
+            },
+        }));
+      }
+      actions->addChild(ui::input({
+          .value = value,
+          .placeholder = "e.g. eDP-1",
+          .fontSize = Style::fontSizeBody * scale,
+          .controlHeight = Style::controlHeight * scale,
+          .horizontalPadding = Style::spaceSm * scale,
+          .clearButtonEnabled = true,
+          .width = 180.0F * scale,
+          .height = Style::controlHeight * scale,
+          .onSubmit = [this](const std::string& next) {
+            if (!m_store.loaded()) {
+              return;
+            }
+            const std::string trimmed = StringUtils::trim(next);
+            if (trimmed.empty()) {
+              (void)m_store.remove("general.xwayland_primary_output");
+            } else {
+              m_store.setString("general.xwayland_primary_output", trimmed);
+            }
+            m_applyNotice.clear();
+            m_applyNoticeError = false;
+            requestRebuild();
+          },
+          .submitOnFocusLoss = true,
+      }));
+      row->addChild(std::move(actions));
+      compositor->addChild(std::move(row));
+    }
   }
 
   Flex* startup = showStartup
@@ -294,6 +378,170 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
         "Wait for GPU completion on composed NVIDIA outputs without explicit synchronization.",
         effectiveGeneralBool("general.nvidia_sync_workaround", true), scale
     );
+  }
+
+  Flex* events = addPageSection(
+      *page, pillRow, "Events & screencast", "events-screencast", expanded, scale, true
+  );
+  const auto addGeneralString = [&](std::string_view path, std::string_view title, std::string_view description,
+                                    std::string_view placeholder) {
+    if (m_showOverriddenOnly && !m_store.contains(path)) {
+      return;
+    }
+    const bool overridden = m_store.contains(path);
+    std::string value;
+    if (const toml::node* node = m_store.get(path); node != nullptr) {
+      value = node->value<std::string>().value_or("");
+    }
+    auto row = ui::row({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::SpaceBetween,
+        .gap = Style::spaceSm * scale,
+        .paddingV = 2.0F * scale,
+        .minHeight = Style::controlHeight * scale,
+        .fillWidth = true,
+    });
+    auto text = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+        .flexGrow = 1.0F,
+    });
+    text->addChild(makeLabel(title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface),
+                             FontWeight::Bold));
+    text->addChild(makeLabel(description, Style::fontSizeCaption * scale,
+                             colorSpecFromRole(ColorRole::OnSurfaceVariant)));
+    row->addChild(std::move(text));
+    auto actions = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceSm * scale,
+    });
+    if (overridden) {
+      actions->addChild(ui::button({
+          .text = "Reset",
+          .fontSize = Style::fontSizeCaption * scale,
+          .variant = ButtonVariant::Ghost,
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .styleRadius = Style::radiusMd,
+          .styleRadiusScale = scale,
+          .onClick = [this, path = std::string(path)]() {
+            if (!m_store.loaded()) {
+              return;
+            }
+            (void)m_store.remove(path);
+            m_applyNotice.clear();
+            m_applyNoticeError = false;
+            requestRebuild();
+          },
+      }));
+    }
+    actions->addChild(ui::input({
+        .value = value,
+        .placeholder = std::string(placeholder),
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .horizontalPadding = Style::spaceSm * scale,
+        .clearButtonEnabled = true,
+        .width = 250.0F * scale,
+        .height = Style::controlHeight * scale,
+        .onSubmit = [this, path = std::string(path)](const std::string& next) {
+          if (!m_store.loaded()) {
+            return;
+          }
+          const std::string trimmed = StringUtils::trim(next);
+          if (trimmed.empty()) {
+            (void)m_store.remove(path);
+          } else {
+            m_store.setString(path, trimmed);
+          }
+          m_applyNotice.clear();
+          m_applyNoticeError = false;
+          requestRebuild();
+        },
+        .submitOnFocusLoss = true,
+    }));
+    row->addChild(std::move(actions));
+    events->addChild(std::move(row));
+  };
+  addGeneralString(
+      "events.lid_close", "Lid close command",
+      "Command run when the laptop lid closes. Empty uses the Umbriel default.", "e.g. lock-session"
+  );
+  addGeneralString(
+      "events.lid_open", "Lid open command",
+      "Command run when the laptop lid opens. Empty uses the Umbriel default.", "e.g. spawn notifications"
+  );
+  {
+    const bool overridden = m_store.contains("screencast.disable_dynamic_confirmation");
+    bool value = false;
+    if (const toml::node* node = m_store.get("screencast.disable_dynamic_confirmation"); node != nullptr) {
+      value = node->value<bool>().value_or(false);
+    }
+    if (!m_showOverriddenOnly || overridden) {
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .justify = FlexJustify::SpaceBetween,
+          .gap = Style::spaceSm * scale,
+          .paddingV = 2.0F * scale,
+          .minHeight = Style::controlHeight * scale,
+          .fillWidth = true,
+      });
+      auto text = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = Style::spaceXs * scale,
+          .flexGrow = 1.0F,
+      });
+      text->addChild(makeLabel(
+          "Disable dynamic confirmation", Style::fontSizeBody * scale,
+          colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+      ));
+      text->addChild(makeLabel(
+          "Skip the confirmation prompt for dynamic screencast sessions.",
+          Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      row->addChild(std::move(text));
+      auto actions = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceSm * scale,
+      });
+      if (overridden) {
+        actions->addChild(ui::button({
+            .text = "Reset",
+            .fontSize = Style::fontSizeCaption * scale,
+            .variant = ButtonVariant::Ghost,
+            .minHeight = Style::controlHeightSm * scale,
+            .paddingV = Style::spaceXs * scale,
+            .paddingH = Style::spaceSm * scale,
+            .styleRadius = Style::radiusMd,
+            .styleRadiusScale = scale,
+            .onClick = [this]() {
+              if (!m_store.loaded()) {
+                return;
+              }
+              (void)m_store.remove("screencast.disable_dynamic_confirmation");
+              m_applyNotice.clear();
+              m_applyNoticeError = false;
+              requestRebuild();
+            },
+        }));
+      }
+      actions->addChild(ui::toggle({
+          .checked = value,
+          .scale = scale,
+          .onChange = [this](bool next) {
+            if (!m_store.loaded()) {
+              return;
+            }
+            m_store.setBool("screencast.disable_dynamic_confirmation", next);
+            m_applyNotice.clear();
+            m_applyNoticeError = false;
+            requestRebuild();
+          },
+      }));
+      row->addChild(std::move(actions));
+      events->addChild(std::move(row));
+    }
   }
 
   if (!showCompositor && !showStartup && !(m_showAdvanced && showSync)) {

@@ -267,6 +267,7 @@ bool SettingsWindow::pageSupportsOverriddenFilter() const {
   switch (m_activePage) {
   case Page::General:
   case Page::Appearance:
+  case Page::Animations:
   case Page::Input:
   case Page::Layout:
   case Page::HotCorners:
@@ -310,6 +311,9 @@ void SettingsWindow::resetCurrentPage() {
     break;
   case Page::Appearance:
     resetAppearancePage();
+    break;
+  case Page::Animations:
+    resetAnimationPage();
     break;
   case Page::Displays:
     resetDisplaysPage();
@@ -473,6 +477,7 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
       break;
     case Page::Overview:
     case Page::General:
+    case Page::Animations:
     case Page::Displays:
     case Page::Autostart:
     case Page::Count:
@@ -487,6 +492,9 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
       break;
     case Page::General:
       content->addChild(buildGeneralPage(renderer, scale, *header));
+      break;
+    case Page::Animations:
+      content->addChild(buildAnimationsPage(renderer, scale, *header));
       break;
     case Page::Displays:
       content->addChild(buildDisplaysPage(renderer, scale, *header));

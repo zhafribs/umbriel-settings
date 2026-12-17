@@ -70,6 +70,9 @@ namespace schema_values {
       settings::Store& store, const schema::Catalog& catalog, const std::vector<std::string>& outputNames
   );
 
+  // Removes all animation.* schema leaves.
+  std::size_t resetAnimation(settings::Store& store, const schema::Catalog& catalog);
+
   // Removes all hot_corners.* schema leaves.
   std::size_t resetHotCorners(settings::Store& store, const schema::Catalog& catalog);
 

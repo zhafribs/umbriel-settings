@@ -76,6 +76,7 @@ private:
     Overview,
     General,
     Appearance,
+    Animations,
     Displays,
     Input,
     Layout,
@@ -99,7 +100,7 @@ private:
   };
 
   [[nodiscard]] static const PageInfo& pageInfo(Page page);
-  [[nodiscard]] static const std::array<Page, 14>& allPages();
+  [[nodiscard]] static const std::array<Page, 15>& allPages();
   [[nodiscard]] static Page pageFromId(std::string_view id);
   [[nodiscard]] static bool isContentSearchPage(Page page);
 
@@ -119,6 +120,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildAppearancePage(
       Renderer& renderer, float scale, Flex& header
   );
+  [[nodiscard]] std::unique_ptr<Node> buildAnimationsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildInputPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildLayoutPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRulesPage(Renderer& renderer, float scale, Flex& header);
@@ -173,6 +175,9 @@ private:
   void refreshAppearance();
   void captureAppearanceBaseline();
   void resetAppearancePage();
+  void refreshAnimation();
+  void captureAnimationBaseline();
+  void resetAnimationPage();
   void refreshInput();
   void captureInputBaseline();
   void resetInputPage();
@@ -210,7 +215,10 @@ private:
   void setKeybindRecording(bool recording);
   void addKeybind();
   void bindAvailableAction(std::string_view action, std::string_view chord);
-  void commitKeybindAction(std::string_view chord, std::string_view action);
+  void commitKeybindAction(
+      std::string_view chord, std::string_view action, std::string_view release,
+      std::string_view submap
+  );
   void commitKeybindChord(const keybinds::Binding& binding, std::string_view newChord);
   void deleteKeybind(std::string_view chord);
   [[nodiscard]] bool keybindChordInUse(std::string_view chord, std::string_view skipChord);
@@ -266,8 +274,12 @@ private:
   std::string m_newKeybindAction;
   std::string m_editingKeybindChord;
   std::string m_editingKeybindAction;
+  std::string m_editingKeybindRelease;
+  std::string m_editingKeybindSubmap;
   Input* m_keybindActionInput = nullptr;
   Input* m_keybindEditInput = nullptr;
+  Input* m_keybindEditReleaseInput = nullptr;
+  Input* m_keybindEditSubmapInput = nullptr;
   std::string m_keybindModKey;
 
   std::vector<icon_theme::Theme> m_iconThemes;
@@ -287,6 +299,9 @@ private:
   std::string m_expandedCategory;
 
   schema::Catalog m_schema;
+  schema_values::Snapshot m_animationSnapshot;
+  std::unordered_map<std::string, nlohmann::json> m_animationBaseline;
+  std::string m_animationError;
   schema_values::Snapshot m_appearanceSnapshot;
   std::unordered_map<std::string, nlohmann::json> m_appearanceBaseline;
   std::string m_schemaError;

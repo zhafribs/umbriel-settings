@@ -120,6 +120,14 @@ void SettingsWindow::resetOutput(std::string_view output) {
       "hdr",
       "sdr_white",
       "sdr_transfer",
+      "sdr_gamut",
+      "color_profile",
+      "cyclic_workspaces",
+      "layout.mode",
+      "layout.scrolling.default_extent_fraction",
+      "workspace_axis",
+      "screen_effect",
+      "screen_cast_effect",
       "bit_depth",
       "direct_scanout",
       "tearing",
@@ -461,7 +469,9 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     const bool anyOverride = [&]() {
       static constexpr std::string_view kKeys[] = {
           "enabled", "mode", "position", "scale", "transform", "workspaces", "min_workspaces",
-          "vrr", "hdr", "bit_depth", "direct_scanout", "tearing", "focus_at_startup",
+          "vrr", "hdr", "sdr_white", "sdr_transfer", "sdr_gamut", "color_profile", "bit_depth",
+          "cyclic_workspaces", "layout.mode", "layout.scrolling.default_extent_fraction", "workspace_axis",
+          "screen_effect", "screen_cast_effect", "direct_scanout", "tearing", "focus_at_startup",
       };
       for (const std::string_view key : kKeys) {
         if (outputOverridden(output.name, key)) {
@@ -917,6 +927,82 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .onChange = [this, name = output.name](bool value) { setOutputBool(name, "focus_at_startup", value); },
       }));
       addRow("Advanced", std::move(advancedToggles));
+
+      const auto addSchemaOutput = [&](std::string_view key) {
+        const std::string placeholder = std::format("output.<name>.{}", key);
+        const schema::Option* option = m_schema.find(placeholder);
+        if (option == nullptr) {
+          return;
+        }
+        const schema_meta::FieldMeta meta = schema_meta::fieldMeta(placeholder);
+        const std::string path = outputPath(output.name, key);
+        nlohmann::json storedValue;
+        bool hasValue = false;
+        if (const toml::node* node = m_outputsStore.get(path); node != nullptr) {
+          storedValue = schema_values::tomlToJson(*node);
+          hasValue = !storedValue.is_null();
+        }
+        schema_form::Context context{
+            .option = *option,
+            .value = hasValue ? &storedValue : nullptr,
+            .hasValue = hasValue,
+            .managed = true,
+            .enabled = true,
+            .scale = scale,
+            .unit = meta.unit,
+            .defaultLabel = "Inherited",
+            .placeholder = "Inherited",
+            .stage =
+                [this, name = std::string(output.name), key = std::string(key)](
+                    const nlohmann::json& next
+                ) {
+                  const std::string target = outputPath(name, key);
+                  if (next.is_boolean()) {
+                    m_outputsStore.setBool(target, next.get<bool>());
+                  } else if (next.is_number_integer()) {
+                    m_outputsStore.setInt(target, next.get<int>());
+                  } else if (next.is_number()) {
+                    m_outputsStore.setDouble(target, next.get<double>());
+                  } else if (next.is_string()) {
+                    const std::string value = next.get<std::string>();
+                    if (value.empty()) {
+                      (void)m_outputsStore.remove(target);
+                    } else {
+                      m_outputsStore.setString(target, value);
+                    }
+                  } else {
+                    return;
+                  }
+                  m_applyNotice.clear();
+                  m_applyNoticeError = false;
+                  requestRebuild();
+                },
+            .clear =
+                [this, name = std::string(output.name), key = std::string(key)]() {
+                  (void)m_outputsStore.remove(outputPath(name, key));
+                  m_applyNotice.clear();
+                  m_applyNoticeError = false;
+                  requestRebuild();
+                },
+        };
+        auto control = schema_form::buildControl(context);
+        control->setFlexGrow(1.0F);
+        addRow(meta.label.empty() ? std::string(key) : meta.label, std::move(control));
+      };
+      for (const std::string_view key : {
+               "cyclic_workspaces",
+               "layout.mode",
+               "layout.scrolling.default_extent_fraction",
+               "workspace_axis",
+               "color_profile",
+               "sdr_gamut",
+               "sdr_transfer",
+               "sdr_white",
+               "screen_effect",
+               "screen_cast_effect",
+           }) {
+        addSchemaOutput(key);
+      }
     }
 
   }

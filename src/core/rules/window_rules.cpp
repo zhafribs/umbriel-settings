@@ -717,9 +717,7 @@ namespace window_rules {
       if (!option.path.starts_with(kRulePrefix)) {
         continue;
       }
-      if (schema::isContainer(option.kind)
-          || option.kind == schema::Kind::Color || option.kind == schema::Kind::Unknown
-          || option.format == "color") {
+      if (schema::isContainer(option.kind) || option.kind == schema::Kind::Unknown) {
         continue;
       }
       RuleField entry;
