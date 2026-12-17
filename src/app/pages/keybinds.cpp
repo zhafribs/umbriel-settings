@@ -47,6 +47,18 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
   const std::string firstGroupKey = groups.empty() ? std::string{} : "group-" + groups.front();
   auto& expanded = expandedSections(Page::Keybinds, firstGroupKey);
 
+  std::vector<const keybinds::Action*> unboundActions;
+  if (!m_showOverriddenOnly) {
+    for (const keybinds::Action& action : m_keybinds.unboundActions) {
+      if (searching && !StringUtils::containsInsensitive(action.name, m_searchQuery)
+          && !StringUtils::containsInsensitive(action.description, m_searchQuery)
+          && !StringUtils::containsInsensitive(action.group, m_searchQuery)) {
+        continue;
+      }
+      unboundActions.push_back(&action);
+    }
+  }
+
   if (!searching) {
   Flex* add = addSection(*page, "Add a keybind", scale);
   auto addRow = ui::row({
@@ -106,12 +118,72 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
   ));
   }
 
+  const auto addUnboundActions = [&]() {
+    if (unboundActions.empty()) {
+      return;
+    }
+    const std::string title = "Unbound actions (" + std::to_string(unboundActions.size()) + ")";
+    Flex* section = addPageSection(*page, pillRow, title, "unbound-actions", expanded, scale, !searching);
+    section->addChild(makeLabel(
+        "Umbriel actions no binding uses yet. Record a chord to bind one; it is saved as a managed override.",
+        Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    for (const keybinds::Action* action : unboundActions) {
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .justify = FlexJustify::Start,
+          .gap = Style::spaceSm * scale,
+          .fillWidth = true,
+      });
+      auto text = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = 1.0F * scale,
+          .flexGrow = 1.0F,
+      });
+      text->addChild(makeLabel(
+          action->description.empty() ? action->name : action->description, Style::fontSizeBody * scale,
+          colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+      ));
+      text->addChild(makeLabel(
+          action->name + "  ·  " + action->group, Style::fontSizeCaption * scale,
+          colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      row->addChild(std::move(text));
+      row->addChild(ui::keybindRecorder({
+          .chord = std::nullopt,
+          .scale = scale,
+          .unsetPlaceholder = "Bind chord",
+          .recordingPlaceholder = "Press keys…",
+          .modifierPolicy = ModifierPolicy::Optional,
+          .width = 180.0F * scale,
+          .onCommit =
+              [this, name = action->name](KeyChord chord) {
+                bindAvailableAction(name, keybinds::formatChord(chord, m_keybindModKey));
+              },
+          .onReject =
+              [this](KeybindRejection) {
+                m_keybindNotice = "That chord cannot be captured as a global keybind.";
+                m_keybindNoticeError = true;
+                requestRebuild();
+              },
+          .configure =
+              [this](KeybindRecorder& recorder) {
+                recorder.setAllowSuper(true);
+                recorder.setEscapeCancels(true);
+                recorder.setOnRecordingChanged([this](bool recording) { setKeybindRecording(recording); });
+              },
+      }));
+      section->addChild(std::move(row));
+    }
+  };
+
   if (m_keybinds.bindings.empty()) {
     Flex* empty = addSection(*page, "No bindings", scale);
     empty->addChild(makeLabel(
         m_keybinds.error.empty() ? "No keybinds were returned by Umbriel." : m_keybinds.error,
         Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
+    addUnboundActions();
     return page;
   }
 
@@ -126,6 +198,7 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
       message = "No keybinds to show.";
     }
     empty->addChild(makeLabel(message, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)));
+    addUnboundActions();
     return page;
   }
 
@@ -252,23 +325,21 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
       ));
     }
 
-    if (binding.managed && !shadowed) {
-      top->addChild(ui::button({
-          .text = "Edit",
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = ButtonVariant::Ghost,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, chord = binding.chord, action = binding.action]() {
-                m_editingKeybindChord = chord;
-                m_editingKeybindAction = action;
-                requestRebuild();
-              },
-      }));
-    }
+    top->addChild(ui::button({
+        .text = binding.managed ? "Edit" : "Override",
+        .fontSize = Style::fontSizeMini * scale,
+        .variant = ButtonVariant::Ghost,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick =
+            [this, chord = binding.chord, action = binding.action]() {
+              m_editingKeybindChord = chord;
+              m_editingKeybindAction = action;
+              requestRebuild();
+            },
+    }));
     if (binding.managed) {
       top->addChild(ui::button({
           .glyph = "trash",
@@ -285,7 +356,7 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
     }
     row->addChild(std::move(top));
 
-    if (binding.managed && !shadowed && m_editingKeybindChord == binding.chord) {
+    if (!m_editingKeybindChord.empty() && m_editingKeybindChord == binding.chord) {
       auto editRow = ui::row({
           .align = FlexAlign::Center,
           .gap = Style::spaceXs * scale,
@@ -339,7 +410,7 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(Renderer& renderer, floa
     groupBody->addChild(std::move(row));
   }
 
+  addUnboundActions();
   (void)renderer;
   return page;
 }
-

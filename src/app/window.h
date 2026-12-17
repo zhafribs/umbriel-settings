@@ -209,9 +209,11 @@ private:
   void reloadKeybinds();
   void setKeybindRecording(bool recording);
   void addKeybind();
+  void bindAvailableAction(std::string_view action, std::string_view chord);
   void commitKeybindAction(std::string_view chord, std::string_view action);
   void commitKeybindChord(const keybinds::Binding& binding, std::string_view newChord);
   void deleteKeybind(std::string_view chord);
+  [[nodiscard]] bool keybindChordInUse(std::string_view chord, std::string_view skipChord);
   void addKeybindNotice(Flex& parent, float scale);
 
   [[nodiscard]] std::string outputPath(std::string_view output, std::string_view key) const;

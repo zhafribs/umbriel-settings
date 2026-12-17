@@ -37,12 +37,23 @@ namespace keybinds {
     }
   };
 
+  struct Action {
+    std::string name;
+    std::string group;
+    std::string description;
+    bool requiresArgs = false;
+  };
+
   struct State {
     std::vector<Binding> bindings;
+    std::vector<Action> unboundActions;
     std::string error;
     std::size_t managedCount = 0;
     std::size_t inactiveCount = 0;
   };
+
+  // Parses the action list printed by `umbriel msg --help`.
+  [[nodiscard]] std::vector<Action> parseActionCatalog(std::string_view help);
 
   struct ManagedShadow {
     bool actionShadowed = false;

@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -63,51 +64,22 @@ namespace {
     return "Other";
   }
 
-  std::unordered_map<std::string, ActionInfo> loadActionCatalog() {
-    std::unordered_map<std::string, ActionInfo> catalog;
-    const command::Result result = command::run({"umbriel", "msg", "--help"}, std::chrono::milliseconds(3000));
-    if (!result.ok()) {
-      return catalog;
-    }
-
-    std::string group = "Other";
-    std::size_t start = 0;
-    while (start <= result.out.size()) {
-      const std::size_t end = result.out.find('\n', start);
-      const std::string line = result.out.substr(start, end == std::string::npos ? std::string::npos : end - start);
-      start = end == std::string::npos ? result.out.size() + 1 : end + 1;
-      if (line.empty()) {
-        continue;
-      }
-
-      const bool indented = line.front() == ' ' || line.front() == '\t';
-      if (!indented) {
-        if (line.starts_with("Usage:") || line.starts_with("Send a") || line.starts_with("Available actions")
-            || line.starts_with("Arguments follow") || line.starts_with("Run `umbriel")) {
-          continue;
-        }
-        // A group heading is not indented and has no column-style action row.
-        if (line.find("  ") == std::string::npos) {
-          group = trim(line);
-        }
-        continue;
-      }
-
-      const std::string_view trimmed = StringUtils::trimLeftView(line);
-      const std::size_t tokenEnd = trimmed.find_first_of(" \t");
-      if (tokenEnd == std::string_view::npos || tokenEnd == 0) {
-        continue;
-      }
-      const std::string action(trimmed.substr(0, tokenEnd));
-      const std::size_t separator = line.find("  ", line.find_first_not_of(" \t") + action.size());
-      const std::string description = separator == std::string::npos ? std::string{} : trim(line.substr(separator));
-      catalog[action] = ActionInfo{.group = group, .description = description};
-    }
-    return catalog;
+  const std::vector<keybinds::Action>& catalogActions() {
+    static const auto actions = []() {
+      const command::Result result = command::run({"umbriel", "msg", "--help"}, std::chrono::milliseconds(3000));
+      return result.ok() ? keybinds::parseActionCatalog(result.out) : std::vector<keybinds::Action>{};
+    }();
+    return actions;
   }
 
   const std::unordered_map<std::string, ActionInfo>& actionCatalog() {
-    static const auto catalog = loadActionCatalog();
+    static const auto catalog = []() {
+      std::unordered_map<std::string, ActionInfo> map;
+      for (const keybinds::Action& action : catalogActions()) {
+        map[action.name] = ActionInfo{.group = action.group, .description = action.description};
+      }
+      return map;
+    }();
     return catalog;
   }
 
@@ -239,6 +211,64 @@ namespace {
 } // namespace
 
 namespace keybinds {
+
+  std::vector<Action> parseActionCatalog(std::string_view help) {
+    std::vector<Action> actions;
+    std::string group = "Other";
+    std::size_t start = 0;
+    while (start <= help.size()) {
+      const std::size_t end = help.find('\n', start);
+      const std::string line(help.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start));
+      start = end == std::string_view::npos ? help.size() + 1 : end + 1;
+      if (line.empty()) {
+        continue;
+      }
+
+      const bool indented = line.front() == ' ' || line.front() == '\t';
+      if (!indented) {
+        if (line.starts_with("Usage:") || line.starts_with("Send a") || line.starts_with("Available actions")
+            || line.starts_with("Arguments follow") || line.starts_with("Run `umbriel")) {
+          continue;
+        }
+        // A group heading is not indented and has no column-style action row.
+        if (line.find("  ") == std::string::npos) {
+          group = trim(line);
+        }
+        continue;
+      }
+
+      const std::size_t first = line.find_first_not_of(" \t");
+      const std::size_t tokenEnd = line.find_first_of(" \t", first);
+      if (tokenEnd == std::string::npos || tokenEnd == first) {
+        continue;
+      }
+      const std::string name = line.substr(first, tokenEnd - first);
+      const std::size_t separator = line.find("  ", tokenEnd);
+      const std::string_view signature = std::string_view(line).substr(
+          tokenEnd, separator == std::string::npos ? std::string::npos : separator - tokenEnd
+      );
+      bool requiresArgs = false;
+      int optionalDepth = 0;
+      for (const char c : signature) {
+        if (c == '[') {
+          ++optionalDepth;
+        } else if (c == ']') {
+          if (optionalDepth > 0) {
+            --optionalDepth;
+          }
+        } else if (c == '<' && optionalDepth == 0) {
+          requiresArgs = true;
+        }
+      }
+      actions.push_back(Action{
+          .name = name,
+          .group = group,
+          .description = separator == std::string::npos ? std::string{} : trim(line.substr(separator)),
+          .requiresArgs = requiresArgs,
+      });
+    }
+    return actions;
+  }
 
   std::optional<KeyChord> parseChord(std::string_view spec, std::string_view modKey) {
     const std::string trimmed = trim(spec);
@@ -468,6 +498,31 @@ namespace keybinds {
         return lhs.action < rhs.action;
       }
       return lhs.chord < rhs.chord;
+    });
+
+    std::unordered_set<std::string> usedActions;
+    for (const Binding& binding : state.bindings) {
+      for (const std::string& action : {binding.action, binding.release.value_or("")}) {
+        if (action.empty()) {
+          continue;
+        }
+        const std::size_t space = action.find_first_of(" \t");
+        usedActions.insert(action.substr(0, space));
+      }
+    }
+    for (const Action& action : catalogActions()) {
+      if (action.requiresArgs || usedActions.contains(action.name)) {
+        continue;
+      }
+      state.unboundActions.push_back(action);
+    }
+    std::ranges::sort(state.unboundActions, [](const Action& lhs, const Action& rhs) {
+      const std::string lhsGroup = groupOrderKey(lhs.group);
+      const std::string rhsGroup = groupOrderKey(rhs.group);
+      if (lhsGroup != rhsGroup) {
+        return lhsGroup < rhsGroup;
+      }
+      return lhs.name < rhs.name;
     });
     return state;
   }

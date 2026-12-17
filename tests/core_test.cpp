@@ -243,6 +243,42 @@ namespace {
     );
   }
 
+  void testActionCatalog() {
+    constexpr std::string_view help =
+        "Usage: umbriel msg <action> [args...]\n"
+        "Available actions, grouped as the cheatsheet groups them:\n"
+        "\n"
+        "Apps\n"
+        "  spawn <cmd...>  Run a command\n"
+        "  tab-next        Next tab\n"
+        "\n"
+        "System\n"
+        "  dpms-off [<output>]  Power off one output\n"
+        "  submap <name>        Enter a submap\n";
+    const std::vector<keybinds::Action> actions = keybinds::parseActionCatalog(help);
+    expect(actions.size() == 4, "catalog parses four actions");
+
+    const auto findAction = [&actions](std::string_view name) -> const keybinds::Action* {
+      for (const keybinds::Action& action : actions) {
+        if (action.name == name) {
+          return &action;
+        }
+      }
+      return nullptr;
+    };
+
+    const keybinds::Action* spawn = findAction("spawn");
+    expect(spawn != nullptr && spawn->requiresArgs && spawn->group == "Apps", "spawn requires arguments");
+    const keybinds::Action* tab = findAction("tab-next");
+    expect(
+        tab != nullptr && !tab->requiresArgs && tab->description == "Next tab", "bare action keeps description"
+    );
+    const keybinds::Action* dpms = findAction("dpms-off");
+    expect(dpms != nullptr && !dpms->requiresArgs, "optional argument does not require arguments");
+    const keybinds::Action* submap = findAction("submap");
+    expect(submap != nullptr && submap->requiresArgs && submap->group == "System", "submap requires arguments");
+  }
+
   void testKeybindShadowing() {
     const std::vector<keybinds::Binding> effective{
         {.chord = "Super+Alt+D", .action = "spawn ds4u"},
@@ -386,6 +422,7 @@ int main() {
   testStore(root);
   testBackupCollision(root);
   testKeybindSyntax();
+  testActionCatalog();
   testKeybindShadowing();
   testKeybindStore(root);
   testNoctaliaPalette();

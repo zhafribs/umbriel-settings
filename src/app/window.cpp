@@ -1404,14 +1404,9 @@ void SettingsWindow::addKeybind() {
   }
 
   const std::string chord = keybinds::formatChord(*m_newKeybindChord, m_keybindModKey);
-  const std::string canonical = keybinds::canonicalChord(chord, m_keybindModKey);
-  for (const keybinds::Binding& binding : m_keybinds.bindings) {
-    if (keybinds::canonicalChord(binding.chord, m_keybindModKey) == canonical) {
-      m_keybindNotice = "That chord is already bound to " + keybinds::actionTitle(binding) + ".";
-      m_keybindNoticeError = true;
-      requestRebuild();
-      return;
-    }
+  if (keybindChordInUse(chord, {})) {
+    requestRebuild();
+    return;
   }
 
   keybinds::Binding binding;
@@ -1421,6 +1416,45 @@ void SettingsWindow::addKeybind() {
   keybinds::writeBinding(m_store, binding);
   m_newKeybindChord.reset();
   m_newKeybindAction.clear();
+  m_keybindNotice = "Keybind staged. Press Apply to write it to the managed settings file.";
+  m_keybindNoticeError = false;
+  reloadKeybinds();
+  requestRebuild();
+}
+
+bool SettingsWindow::keybindChordInUse(std::string_view chord, std::string_view skipChord) {
+  const std::string canonical = keybinds::canonicalChord(chord, m_keybindModKey);
+  for (const keybinds::Binding& binding : m_keybinds.bindings) {
+    if (!skipChord.empty() && binding.chord == skipChord) {
+      continue;
+    }
+    if (keybinds::canonicalChord(binding.chord, m_keybindModKey) == canonical) {
+      m_keybindNotice = "That chord is already bound to " + keybinds::actionTitle(binding) + ".";
+      m_keybindNoticeError = true;
+      return true;
+    }
+  }
+  return false;
+}
+
+void SettingsWindow::bindAvailableAction(std::string_view action, std::string_view chordSpec) {
+  if (!m_store.loaded()) {
+    return;
+  }
+  const std::string chord = StringUtils::trim(chordSpec);
+  if (chord.empty() || action.empty()) {
+    return;
+  }
+  if (keybindChordInUse(chord, {})) {
+    requestRebuild();
+    return;
+  }
+
+  keybinds::Binding binding;
+  binding.chord = chord;
+  binding.action = std::string(action);
+  binding.managed = true;
+  keybinds::writeBinding(m_store, binding);
   m_keybindNotice = "Keybind staged. Press Apply to write it to the managed settings file.";
   m_keybindNoticeError = false;
   reloadKeybinds();
@@ -1439,17 +1473,19 @@ void SettingsWindow::commitKeybindAction(std::string_view chord, std::string_vie
   const auto it = std::ranges::find_if(m_keybinds.bindings, [chord](const keybinds::Binding& binding) {
     return binding.chord == chord;
   });
-  if (it == m_keybinds.bindings.end() || !it->managed || it->actionShadowed) {
+  if (it == m_keybinds.bindings.end()) {
     return;
   }
 
   keybinds::Binding updated = *it;
   updated.action = trimmed;
   updated.managed = true;
+  updated.actionShadowed = false;
+  updated.activeAction.clear();
   keybinds::writeBinding(m_store, updated);
   m_editingKeybindChord.clear();
   m_editingKeybindAction.clear();
-  m_keybindNotice = "Action staged. Press Apply to write it to the managed settings file.";
+  m_keybindNotice = "Keybind staged. Press Apply to write it to the managed settings file.";
   m_keybindNoticeError = false;
   reloadKeybinds();
   requestRebuild();
@@ -1463,17 +1499,9 @@ void SettingsWindow::commitKeybindChord(const keybinds::Binding& binding, std::s
   if (formatted.empty()) {
     return;
   }
-  const std::string canonical = keybinds::canonicalChord(formatted, m_keybindModKey);
-  for (const keybinds::Binding& other : m_keybinds.bindings) {
-    if (other.chord == binding.chord) {
-      continue;
-    }
-    if (keybinds::canonicalChord(other.chord, m_keybindModKey) == canonical) {
-      m_keybindNotice = "That chord is already bound to " + keybinds::actionTitle(other) + ".";
-      m_keybindNoticeError = true;
-      requestRebuild();
-      return;
-    }
+  if (keybindChordInUse(formatted, binding.chord)) {
+    requestRebuild();
+    return;
   }
 
   keybinds::removeBinding(m_store, binding.chord);
