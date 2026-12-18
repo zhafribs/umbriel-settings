@@ -50,9 +50,6 @@ and section shortcuts stay pinned above the content.
 - Search hides pills, searches every section, and renders matching rows in flat
   expanded cards. Clearing search restores the accordion and its expansion
   state.
-- Keybinds keeps the Add keybind card pinned at the top unless searching, then
-  lists bindings under collapsible action-group cards. The first group opens by
-  default.
 - Advanced uses category filter pills for All, Animation, Effects & theme,
   Rules, System, and Other, and keeps its lazy-loading schema cards. Its first
   visible section opens by default.

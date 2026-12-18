@@ -60,7 +60,6 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
       : m_activePage == Page::Input                               ? "Search input…"
       : m_activePage == Page::Layout                              ? "Search layout…"
       : m_activePage == Page::WindowRules                         ? "Search window rules…"
-      : m_activePage == Page::Keybinds                            ? "Search keybinds…"
       : m_activePage == Page::Icons                               ? "Search icon themes…"
       : m_activePage == Page::Cursors                             ? "Search cursor themes…"
       : m_activePage == Page::HotCorners                          ? "Search hot corners…"
@@ -270,7 +269,6 @@ bool SettingsWindow::pageSupportsOverriddenFilter() const {
   case Page::Input:
   case Page::Layout:
   case Page::HotCorners:
-  case Page::Keybinds:
     return true;
   default:
     return false;
@@ -459,9 +457,6 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
     case Page::HotCorners:
       content->addChild(buildHotCornersPage(renderer, scale, *header));
       break;
-    case Page::Keybinds:
-      content->addChild(buildKeybindsPage(renderer, scale, *header));
-      break;
     case Page::Icons:
       content->addChild(buildIconsPage(renderer, scale, *header));
       break;
@@ -506,7 +501,6 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
     case Page::Layout:
     case Page::WindowRules:
     case Page::HotCorners:
-    case Page::Keybinds:
     case Page::Icons:
     case Page::Cursors:
     case Page::DefaultApps:

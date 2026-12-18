@@ -3,7 +3,6 @@
 #include "core/system/command.h"
 #include "core/storage/file_io.h"
 #include "core/storage/include_manager.h"
-#include "core/rules/keybinds.h"
 #include "core/storage/settings_store.h"
 
 #include <cstdlib>
@@ -214,141 +213,6 @@ namespace {
     );
   }
 
-  void testKeybindSyntax() {
-    const auto superQ = keybinds::parseChord("Super+Q", "Super");
-    expect(superQ.has_value(), "parses Super+Q");
-    if (superQ.has_value()) {
-      expect(keybinds::formatChord(*superQ, "Super") == "Super+Q", "formats Super+Q");
-    }
-
-    const auto modReturn = keybinds::parseChord("Mod+Return", "Super");
-    expect(modReturn.has_value(), "parses Mod+Return");
-    if (modReturn.has_value()) {
-      expect(keybinds::formatChord(*modReturn, "Super") == "Super+Return", "Mod follows Super config");
-    }
-
-    const auto modReturnAlt = keybinds::parseChord("Mod+Return", "Alt");
-    expect(
-        modReturnAlt.has_value() && keybinds::formatChord(*modReturnAlt, "Alt") == "Alt+Return",
-        "Mod follows Alt config"
-    );
-
-    const auto media = keybinds::parseChord("XF86AudioMute", "Super");
-    expect(media.has_value() && keybinds::formatChord(*media, "Super") == "XF86AudioMute", "bare media key");
-    expect(!keybinds::parseChord("Super+WheelUp", "Super").has_value(), "wheel binds are read-only");
-    expect(!keybinds::parseChord("submap[resize],Super+H", "Super").has_value(), "submap binds are read-only");
-    expect(
-        keybinds::canonicalChord("Mod+Q", "Super") == keybinds::canonicalChord("Super+Q", "Super"),
-        "canonical chord keeps Mod and Super equivalent"
-    );
-  }
-
-  void testActionCatalog() {
-    constexpr std::string_view help =
-        "Usage: umbriel msg <action> [args...]\n"
-        "Available actions, grouped as the cheatsheet groups them:\n"
-        "\n"
-        "Apps\n"
-        "  spawn <cmd...>  Run a command\n"
-        "  tab-next        Next tab\n"
-        "\n"
-        "System\n"
-        "  dpms-off [<output>]  Power off one output\n"
-        "  submap <name>        Enter a submap\n";
-    const std::vector<keybinds::Action> actions = keybinds::parseActionCatalog(help);
-    expect(actions.size() == 4, "catalog parses four actions");
-
-    const auto findAction = [&actions](std::string_view name) -> const keybinds::Action* {
-      for (const keybinds::Action& action : actions) {
-        if (action.name == name) {
-          return &action;
-        }
-      }
-      return nullptr;
-    };
-
-    const keybinds::Action* spawn = findAction("spawn");
-    expect(spawn != nullptr && spawn->requiresArgs && spawn->group == "Apps", "spawn requires arguments");
-    const keybinds::Action* tab = findAction("tab-next");
-    expect(
-        tab != nullptr && !tab->requiresArgs && tab->description == "Next tab", "bare action keeps description"
-    );
-    const keybinds::Action* dpms = findAction("dpms-off");
-    expect(dpms != nullptr && !dpms->requiresArgs, "optional argument does not require arguments");
-    const keybinds::Action* submap = findAction("submap");
-    expect(submap != nullptr && submap->requiresArgs && submap->group == "System", "submap requires arguments");
-  }
-
-  void testKeybindShadowing() {
-    const std::vector<keybinds::Binding> effective{
-        {.chord = "Super+Alt+D", .action = "spawn ds4u"},
-        {.chord = "Super+Alt+Z", .action = "window-close"},
-    };
-
-    const keybinds::ManagedShadow exact =
-        keybinds::classifyManagedAction(effective, "Super+Alt+D", "spawn gyro4u", "Super");
-    expect(exact.actionShadowed, "managed action is shadowed by an exact chord");
-    expect(exact.activeAction == "spawn ds4u", "shadow reports the effective action");
-
-    const keybinds::ManagedShadow same =
-        keybinds::classifyManagedAction(effective, "Super+Alt+D", "spawn ds4u", "Super");
-    expect(!same.actionShadowed, "identical managed action is not shadowed");
-
-    const keybinds::ManagedShadow canonical =
-        keybinds::classifyManagedAction(effective, "super+alt+z", "spawn gyro4u", "Super");
-    expect(canonical.actionShadowed, "canonical chord fallback detects shadowing");
-    expect(canonical.activeAction == "window-close", "canonical fallback reports the effective action");
-
-    const keybinds::ManagedShadow mod =
-        keybinds::classifyManagedAction(effective, "Mod+Alt+D", "spawn gyro4u", "Super");
-    expect(mod.actionShadowed, "Mod chord fallback detects shadowing");
-    expect(mod.activeAction == "spawn ds4u", "Mod fallback reports the effective action");
-
-    const keybinds::ManagedShadow missing =
-        keybinds::classifyManagedAction(effective, "Super+F12", "spawn gyro4u", "Super");
-    expect(!missing.actionShadowed, "a new managed chord is not shadowed");
-
-    const keybinds::ManagedShadow empty =
-        keybinds::classifyManagedAction(effective, "Super+Alt+D", "", "Super");
-    expect(!empty.actionShadowed, "a managed entry without an action is not shadowed");
-  }
-
-  void testKeybindStore(const std::filesystem::path& directory) {
-    const std::filesystem::path path = directory / "keybinds-store.toml";
-    settings::Store store(path);
-    std::string error;
-    expect(store.load(&error), "keybind store loads");
-
-    keybinds::Binding simple{
-        .chord = "Super+Q",
-        .action = "window-close",
-        .managed = true,
-    };
-    keybinds::writeBinding(store, simple);
-    const toml::node* simpleNode = store.get("keybinds.Super+Q");
-    expect(
-        simpleNode != nullptr && simpleNode->is_string()
-            && simpleNode->value<std::string>().value_or("") == "window-close",
-        "simple keybind writes a string"
-    );
-
-    keybinds::Binding table{
-        .chord = "Super+Shift+Escape",
-        .action = "shortcuts-inhibit-toggle",
-        .repeat = false,
-        .allowWhenInhibited = true,
-        .managed = true,
-    };
-    keybinds::writeBinding(store, table);
-    const toml::node* tableNode = store.get("keybinds.Super+Shift+Escape");
-    expect(
-        tableNode != nullptr && tableNode->is_table() && tableNode->as_table()->get("repeat") != nullptr,
-        "table keybind preserves table fields"
-    );
-    keybinds::removeBinding(store, "Super+Q");
-    expect(!store.contains("keybinds.Super+Q"), "managed keybind can be removed");
-  }
-
   void testNoctaliaPalette() {
     std::string json = "{";
     bool first = true;
@@ -421,10 +285,6 @@ int main() {
   testIncludeEditor();
   testStore(root);
   testBackupCollision(root);
-  testKeybindSyntax();
-  testActionCatalog();
-  testKeybindShadowing();
-  testKeybindStore(root);
   testNoctaliaPalette();
   testApplySplit(root);
   testApply(root);

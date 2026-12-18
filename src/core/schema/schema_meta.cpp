@@ -922,9 +922,6 @@ namespace schema_meta {
     if (path == "window_rule" || path.starts_with("window_rule.") || path.starts_with("window_rule[")) {
       return "Window Rules";
     }
-    if (path == "keybinds" || path.starts_with("keybinds.")) {
-      return "Keybinds";
-    }
     if (path == "hot_corners" || path.starts_with("hot_corners.")) {
       return "Hot Corners";
     }
@@ -965,8 +962,9 @@ namespace schema_meta {
         || path.starts_with("workspace.") || path.starts_with("workspace[")) {
       return "File-managed rule list";
     }
-    if (path == "global_shortcuts" || path.starts_with("global_shortcuts.")) {
-      return "Keybinds page";
+    if (path == "keybinds" || path.starts_with("keybinds.")
+        || path == "global_shortcuts" || path.starts_with("global_shortcuts.")) {
+      return "File-managed";
     }
     if (const std::string_view owner = ownerPage(path); !owner.empty()) {
       return "Owned by " + std::string(owner);

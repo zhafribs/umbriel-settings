@@ -5,11 +5,13 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 > This repository is an independent fork of [theblack-don/umbriel-settings](https://github.com/theblack-don/umbriel-settings).
 > Changes in this fork: display overrides are written to the per-machine
 > `umbriel-outputs.toml` instead of the shared `umbriel-settings.toml`,
-> icon/cursor edits also update `xsettingsd/xsettingsd.conf` when present, and
+> icon/cursor edits also update `xsettingsd/xsettingsd.conf` when present,
 > running `umbriel-settings` while it is already open toggles it closed (like
-> Noctalia Settings).
+> Noctalia Settings), and the Keybinds editor is removed. When the base config
+> is managed outside the app (for example by Nix), keep keybinds in the owning
+> config file instead of the GUI override layer.
 
-**Version 0.2.0.** Settings pages: General, Appearance, Animations, Input, Layout & Workspaces, Window Rules, Advanced, Hot Corners, Autostart, Keybinds, Displays, Icons, Cursors, and Default Apps.
+**Version 0.2.0.** Settings pages: General, Appearance, Animations, Input, Layout & Workspaces, Window Rules, Advanced, Hot Corners, Autostart, Displays, Icons, Cursors, and Default Apps.
 
 ## Quick start
 

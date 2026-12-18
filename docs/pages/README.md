@@ -8,7 +8,6 @@
 - [Advanced page](advanced.md)
 - [Hot Corners page](hot-corners.md)
 - [Autostart page](autostart.md)
-- [Keybinds page](keybinds.md)
 - [Displays page](displays.md)
 - [Icons page](icons.md)
 - [Cursors page](cursors.md)

@@ -7,7 +7,6 @@
 #include "core/desktop/desktop_entry.h"
 #include "core/desktop/icon_theme.h"
 #include "core/desktop/icons.h"
-#include "core/rules/keybinds.h"
 #include "core/schema/schema.h"
 #include "core/schema/schema_values.h"
 #include "core/storage/settings_store.h"
@@ -41,13 +40,11 @@ class Node;
 class RenderContext;
 class Renderer;
 class SelectDropdownPopup;
-class ShortcutsInhibit;
 class ToplevelSurface;
 class WaylandConnection;
 struct KeyboardEvent;
 struct PointerEvent;
 struct wl_surface;
-struct zwp_keyboard_shortcuts_inhibitor_v1;
 
 class SettingsWindow {
 public:
@@ -59,7 +56,7 @@ public:
 
   bool initialize(
       WaylandConnection& wayland, RenderContext& renderContext, float uiScale, umbriel::State state,
-      app::AssetPaths assets, ShortcutsInhibit* shortcuts, std::string initialPage = "overview"
+      app::AssetPaths assets, std::string initialPage = "overview"
   );
 
   void close();
@@ -83,7 +80,6 @@ private:
     WindowRules,
     HotCorners,
     Autostart,
-    Keybinds,
     Icons,
     Cursors,
     DefaultApps,
@@ -100,7 +96,7 @@ private:
   };
 
   [[nodiscard]] static const PageInfo& pageInfo(Page page);
-  [[nodiscard]] static const std::array<Page, 15>& allPages();
+  [[nodiscard]] static const std::array<Page, 14>& allPages();
   [[nodiscard]] static Page pageFromId(std::string_view id);
   [[nodiscard]] static bool isContentSearchPage(Page page);
 
@@ -136,7 +132,6 @@ private:
   void refreshWindowRuleWindows();
   [[nodiscard]] std::unique_ptr<Node> buildHotCornersPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildAutostartPage(Renderer& renderer, float scale, Flex& header);
-  [[nodiscard]] std::unique_ptr<Node> buildKeybindsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildIconsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildCursorsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildDefaultAppsPage(Renderer& renderer, float scale, Flex& header);
@@ -211,19 +206,6 @@ private:
   );
   void addGeneralNotice(Flex& parent, float scale);
 
-  void reloadKeybinds();
-  void setKeybindRecording(bool recording);
-  void addKeybind();
-  void bindAvailableAction(std::string_view action, std::string_view chord);
-  void commitKeybindAction(
-      std::string_view chord, std::string_view action, std::string_view release,
-      std::string_view submap
-  );
-  void commitKeybindChord(const keybinds::Binding& binding, std::string_view newChord);
-  void deleteKeybind(std::string_view chord);
-  [[nodiscard]] bool keybindChordInUse(std::string_view chord, std::string_view skipChord);
-  void addKeybindNotice(Flex& parent, float scale);
-
   [[nodiscard]] std::string outputPath(std::string_view output, std::string_view key) const;
   [[nodiscard]] bool outputOverridden(std::string_view output, std::string_view key) const;
   [[nodiscard]] bool outputBool(std::string_view output, std::string_view key, bool fallback) const;
@@ -263,24 +245,6 @@ private:
   std::string m_outputsStoreError;
   std::string m_applyNotice;
   bool m_applyNoticeError = false;
-
-  ShortcutsInhibit* m_shortcuts = nullptr;
-  zwp_keyboard_shortcuts_inhibitor_v1* m_shortcutInhibitor = nullptr;
-  keybinds::State m_keybinds;
-  std::string m_keybindNotice;
-  bool m_keybindNoticeError = false;
-  int m_keybindRecordingCount = 0;
-  std::optional<KeyChord> m_newKeybindChord;
-  std::string m_newKeybindAction;
-  std::string m_editingKeybindChord;
-  std::string m_editingKeybindAction;
-  std::string m_editingKeybindRelease;
-  std::string m_editingKeybindSubmap;
-  Input* m_keybindActionInput = nullptr;
-  Input* m_keybindEditInput = nullptr;
-  Input* m_keybindEditReleaseInput = nullptr;
-  Input* m_keybindEditSubmapInput = nullptr;
-  std::string m_keybindModKey;
 
   std::vector<icon_theme::Theme> m_iconThemes;
   icons::Draft m_icons;

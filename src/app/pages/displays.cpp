@@ -162,7 +162,6 @@ void SettingsWindow::resetDisplaysPage() {
 
 void SettingsWindow::refreshEnvironment() {
   m_state = umbriel::query(m_state.configPath);
-  m_keybindModKey = effectiveModKey().value_or("Super");
   requestRebuild();
 }
 

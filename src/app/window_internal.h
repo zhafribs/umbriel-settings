@@ -4,7 +4,6 @@
 
 #include "app/palette.h"
 #include "app/schema_form.h"
-#include "app/shortcuts_inhibit.h"
 #include "core/storage/apply.h"
 #include "core/system/external_edits.h"
 #include "core/system/gsettings.h"

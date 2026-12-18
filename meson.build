@@ -30,26 +30,6 @@ tomlplusplus_dep = dependency('tomlplusplus')
 glib_dep = dependency('glib-2.0')
 gio_dep = dependency('gio-2.0')
 
-wayland_scanner = find_program('wayland-scanner')
-wayland_protocols_dep = dependency('wayland-protocols')
-wayland_protocols_dir = wayland_protocols_dep.get_variable('pkgdatadir')
-shortcuts_inhibit_xml = wayland_protocols_dir / 'unstable' / 'keyboard-shortcuts-inhibit' / 'keyboard-shortcuts-inhibit-unstable-v1.xml'
-
-shortcuts_inhibit_header = custom_target(
-  'keyboard-shortcuts-inhibit-client-header',
-  input: shortcuts_inhibit_xml,
-  output: 'keyboard-shortcuts-inhibit-unstable-v1-client-protocol.h',
-  command: [wayland_scanner, 'client-header', '@INPUT@', '@OUTPUT@'],
-)
-
-shortcuts_inhibit_source = custom_target(
-  'keyboard-shortcuts-inhibit-client-source',
-  input: shortcuts_inhibit_xml,
-  output: 'keyboard-shortcuts-inhibit-unstable-v1-client-protocol.c',
-  command: [wayland_scanner, 'private-code', '@INPUT@', '@OUTPUT@'],
-  depends: shortcuts_inhibit_header,
-)
-
 app_cpp_args = [
   '-Wno-missing-field-initializers',
   '-DUMBRIEL_SETTINGS_VERSION="' + meson.project_version() + '"',
@@ -77,7 +57,6 @@ app_sources = files(
   'src/app/pages/window_rules.cpp',
   'src/app/pages/hot_corners.cpp',
   'src/app/pages/autostart.cpp',
-  'src/app/pages/keybinds.cpp',
   'src/app/pages/icons.cpp',
   'src/app/pages/cursors.cpp',
   'src/app/pages/default_apps.cpp',
@@ -97,7 +76,6 @@ app_sources = files(
   'src/core/desktop/icons.cpp',
   'src/core/storage/include_manager.cpp',
   'src/core/storage/ini.cpp',
-  'src/core/rules/keybinds.cpp',
   'src/core/desktop/mime_apps.cpp',
   'src/core/schema/schema.cpp',
   'src/core/schema/schema_meta.cpp',
@@ -108,9 +86,7 @@ app_sources = files(
   'src/core/rules/workspace_rules.cpp',
   'src/core/rules/workspaces.cpp',
   'src/core/system/xdg.cpp',
-  'src/app/shortcuts_inhibit.cpp',
 )
-app_sources += [shortcuts_inhibit_header, shortcuts_inhibit_source]
 
 app_deps = [
   noctalia_ui_dep,
@@ -165,7 +141,6 @@ if build_tests
       'src/core/system/command.cpp',
       'src/core/storage/file_io.cpp',
       'src/core/storage/include_manager.cpp',
-      'src/core/rules/keybinds.cpp',
       'src/core/storage/settings_store.cpp',
     ),
     dependencies: [noctalia_ui_dep, nlohmann_dep, tomlplusplus_dep, glib_dep, gio_dep],

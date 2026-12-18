@@ -1188,7 +1188,7 @@ namespace {
     expect(ownerPage("workspace[].layout.mode") == "Layout", "workspace rules owner");
     expect(ownerPage("window_rule[].match.app_id") == "Window Rules", "window rules owner");
     expect(ownerPage("output.DP-1.layout.mode") == "Displays", "output owner");
-    expect(ownerPage("keybinds.Super+Q.action") == "Keybinds", "keybinds owner");
+    expect(ownerPage("keybinds.Super+Q.action").empty(), "keybinds are file-managed");
     expect(ownerPage("hot_corners.top_left.action") == "Hot Corners", "hot corners owner");
     expect(ownerPage("general.autostart") == "Autostart", "autostart owner");
     expect(ownerPage("general.mod_key") == "General", "general mod key owner");
@@ -1205,7 +1205,7 @@ namespace {
         "owned read-only reason"
     );
     expect(
-        readOnlyReason("keybinds.Super+Q.action", schema::Kind::String) == "Owned by Keybinds",
+        readOnlyReason("keybinds.Super+Q.action", schema::Kind::String) == "File-managed",
         "keybinds read-only reason"
     );
     expect(
@@ -1237,7 +1237,7 @@ namespace {
         "drm read-only reason"
     );
     expect(
-        readOnlyReason("global_shortcuts.<app>.<id>", schema::Kind::String) == "Keybinds page",
+        readOnlyReason("global_shortcuts.<app>.<id>", schema::Kind::String) == "File-managed",
         "global shortcuts read-only reason"
     );
     expect(

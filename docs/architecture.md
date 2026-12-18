@@ -15,7 +15,7 @@ library from Noctalia Settings (vendored under `vendor/noctalia-ui/`).
 | `src/app/palette.*` | Loads the Noctalia palette JSON and installs UI colors. |
 | `src/core/schema/` | Parses live `umbriel config schema --json`: option model, curated metadata, value resolution. |
 | `src/core/storage/` | Settings store, include manager, file edits, apply/discard. |
-| `src/core/rules/` | Window rules, workspace rules, workspaces, keybinds. |
+| `src/core/rules/` | Window rules, workspace rules, workspaces. |
 | `src/core/desktop/` | Icons, cursors, default apps, desktop-entry catalog, MIME apps. |
 | `src/core/system/` | Command execution, GSettings, XDG dirs, Umbriel wrapper, external-edit detection. |
 | `tests/` | Unit/integration tests (`core`, `desktop`, `schema` binaries). |

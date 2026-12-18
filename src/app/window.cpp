@@ -71,12 +71,6 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
       .keywords = "autostart startup launch command exec session",
       .id = "autostart",
   };
-  static constexpr PageInfo kKeybinds{
-      .title = "Keybinds",
-      .glyph = "keyboard",
-      .description = "Shortcuts, actions, and managed overrides",
-      .keywords = "keybind shortcut chord keyboard binding action",
-  };
   static constexpr PageInfo kIcons{
       .title = "Icons",
       .glyph = "apps",
@@ -123,8 +117,6 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
     return kHotCorners;
   case Page::Autostart:
     return kAutostart;
-  case Page::Keybinds:
-    return kKeybinds;
   case Page::Icons:
     return kIcons;
   case Page::Cursors:
@@ -139,7 +131,7 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
   return kOverview;
 }
 
-const std::array<SettingsWindow::Page, 15>& SettingsWindow::allPages() {
+const std::array<SettingsWindow::Page, 14>& SettingsWindow::allPages() {
   static constexpr auto kPages = std::to_array<Page>({
       Page::Overview,
       Page::General,
@@ -151,7 +143,6 @@ const std::array<SettingsWindow::Page, 15>& SettingsWindow::allPages() {
       Page::WindowRules,
       Page::HotCorners,
       Page::Autostart,
-      Page::Keybinds,
       Page::Icons,
       Page::Cursors,
       Page::DefaultApps,
@@ -180,7 +171,6 @@ bool SettingsWindow::isContentSearchPage(Page page) {
   case Page::Layout:
   case Page::WindowRules:
   case Page::HotCorners:
-  case Page::Keybinds:
   case Page::Icons:
   case Page::Cursors:
   case Page::DefaultApps:
@@ -199,11 +189,10 @@ bool SettingsWindow::isContentSearchPage(Page page) {
 
 bool SettingsWindow::initialize(
     WaylandConnection& wayland, RenderContext& renderContext, float uiScale, umbriel::State state,
-    app::AssetPaths assets, ShortcutsInhibit* shortcuts, std::string initialPage
+    app::AssetPaths assets, std::string initialPage
 ) {
   m_wayland = &wayland;
   m_renderContext = &renderContext;
-  m_shortcuts = shortcuts;
   m_uiScale = std::max(0.5F, uiScale);
   m_state = std::move(state);
   m_assets = std::move(assets);
@@ -219,8 +208,6 @@ bool SettingsWindow::initialize(
     m_applyNotice = m_outputsStoreError;
     m_applyNoticeError = true;
   }
-  m_keybindModKey = effectiveModKey().value_or("Super");
-  reloadKeybinds();
   reloadIconThemes();
   reloadCursorThemes();
   reloadAppCatalog();
@@ -344,11 +331,6 @@ bool SettingsWindow::ownsKeyboardSurface(wl_surface* surface) const noexcept {
 }
 
 void SettingsWindow::destroyWindow() {
-  setKeybindRecording(false);
-  if (m_shortcutInhibitor != nullptr && m_shortcuts != nullptr) {
-    ShortcutsInhibit::destroy(m_shortcutInhibitor);
-    m_shortcutInhibitor = nullptr;
-  }
   m_inputDispatcher.setSceneRoot(nullptr);
   if (m_surface != nullptr) {
     m_surface->setSceneRoot(nullptr);
@@ -362,8 +344,6 @@ void SettingsWindow::destroyWindow() {
   m_background = nullptr;
   m_mainContainer = nullptr;
   m_searchInput = nullptr;
-  m_keybindActionInput = nullptr;
-  m_keybindEditInput = nullptr;
   m_pointerInside = false;
   m_rebuildRequested = false;
 }
@@ -418,13 +398,6 @@ void SettingsWindow::resizeSceneChrome(float width, float height) {
 
 void SettingsWindow::buildScene(float width, float height) {
   const float scale = m_uiScale;
-  // Recorders are destroyed with the old scene; do not leave an inhibitor or
-  // a stale capture count behind when the page is rebuilt mid-recording.
-  m_keybindRecordingCount = 0;
-  if (m_shortcutInhibitor != nullptr && m_shortcuts != nullptr) {
-    ShortcutsInhibit::destroy(m_shortcutInhibitor);
-    m_shortcutInhibitor = nullptr;
-  }
   m_inputDispatcher.setSceneRoot(nullptr);
   if (m_surface != nullptr) {
     m_surface->setSceneRoot(nullptr);
@@ -436,8 +409,6 @@ void SettingsWindow::buildScene(float width, float height) {
   m_background = nullptr;
   m_mainContainer = nullptr;
   m_searchInput = nullptr;
-  m_keybindActionInput = nullptr;
-  m_keybindEditInput = nullptr;
 
   Renderer& renderer = m_surface->renderTarget().renderer();
 
@@ -571,8 +542,6 @@ void SettingsWindow::setModKey(std::string_view value) {
   }
   m_applyNotice.clear();
   m_applyNoticeError = false;
-  m_keybindModKey = effectiveModKey().value_or("Super");
-  reloadKeybinds();
   requestRebuild();
 }
 
@@ -1003,7 +972,6 @@ void SettingsWindow::discardChanges() {
     m_applyNotice = m_outputsStore.loadError();
     m_applyNoticeError = true;
   }
-  reloadKeybinds();
   requestRebuild();
 }
 
@@ -1031,7 +999,6 @@ void SettingsWindow::reloadManagedStore() {
   m_applyNotice = "Reloaded the managed settings files.";
   m_applyNoticeError = false;
 
-  m_keybindModKey = effectiveModKey().value_or("Super");
   loadSchema();
   captureAnimationBaseline();
   captureAppearanceBaseline();
@@ -1039,7 +1006,6 @@ void SettingsWindow::reloadManagedStore() {
   captureLayoutBaseline();
   captureOutputLayoutBaseline();
   refreshOutputLayout();
-  reloadKeybinds();
   refreshWorkspaceRules();
   refreshWindowRules();
   syncCursorDraft();
@@ -1277,8 +1243,6 @@ void SettingsWindow::applyChanges() {
       storeReloadFailed = true;
       storeReloadError = m_outputsStoreError.empty() ? m_outputsStore.loadError() : m_outputsStoreError;
     } else {
-      m_keybindModKey = effectiveModKey().value_or("Super");
-      reloadKeybinds();
       refreshAnimation();
       captureAnimationBaseline();
       refreshAppearance();
@@ -1374,214 +1338,6 @@ void SettingsWindow::applyChanges() {
   requestRebuild();
 }
 
-void SettingsWindow::reloadKeybinds() {
-  m_keybindModKey = effectiveModKey().value_or("Super");
-  m_keybinds = keybinds::load(m_store, m_keybindModKey);
-  if (!m_keybinds.error.empty()) {
-    m_keybindNotice = m_keybinds.error;
-    m_keybindNoticeError = true;
-  }
-}
-
-void SettingsWindow::setKeybindRecording(bool recording) {
-  if (recording) {
-    ++m_keybindRecordingCount;
-  } else if (m_keybindRecordingCount > 0) {
-    --m_keybindRecordingCount;
-  }
-
-  if (m_keybindRecordingCount > 0 && m_shortcutInhibitor == nullptr && m_shortcuts != nullptr && m_surface != nullptr) {
-    m_shortcutInhibitor = m_shortcuts->inhibit(m_surface->wlSurface());
-    if (m_shortcutInhibitor == nullptr) {
-      kLog.warn("keybind recorder is active without a shortcuts inhibitor");
-    }
-  } else if (m_keybindRecordingCount == 0 && m_shortcutInhibitor != nullptr && m_shortcuts != nullptr) {
-    ShortcutsInhibit::destroy(m_shortcutInhibitor);
-    m_shortcutInhibitor = nullptr;
-  }
-}
-
-void SettingsWindow::addKeybindNotice(Flex& parent, float scale) {
-  if (m_keybindNotice.empty()) {
-    return;
-  }
-  auto notice = ui::column({
-      .align = FlexAlign::Stretch,
-      .gap = Style::spaceXs * scale,
-      .padding = Style::spaceMd * scale,
-      .fill = m_keybindNoticeError ? colorSpecFromRole(ColorRole::ErrorContainer, 0.55F)
-                                   : colorSpecFromRole(ColorRole::PrimaryContainer, 0.45F),
-      .radius = Style::scaledRadiusMd(scale),
-      .border = m_keybindNoticeError ? colorSpecFromRole(ColorRole::Error, 0.55F)
-                                     : colorSpecFromRole(ColorRole::Primary, 0.35F),
-      .borderWidth = Style::borderWidth,
-  });
-  notice->addChild(makeLabel(
-      m_keybindNoticeError ? "Keybind issue" : "Keybind status", Style::fontSizeBody * scale,
-      m_keybindNoticeError ? colorSpecFromRole(ColorRole::OnErrorContainer)
-                           : colorSpecFromRole(ColorRole::OnPrimaryContainer),
-      FontWeight::Bold
-  ));
-  notice->addChild(makeLabel(
-      m_keybindNotice, Style::fontSizeCaption * scale,
-      m_keybindNoticeError ? colorSpecFromRole(ColorRole::OnErrorContainer)
-                           : colorSpecFromRole(ColorRole::OnPrimaryContainer)
-  ));
-  parent.addChild(std::move(notice));
-}
-
-void SettingsWindow::addKeybind() {
-  if (!m_store.loaded()) {
-    return;
-  }
-  const std::string action = m_keybindActionInput != nullptr ? StringUtils::trim(m_keybindActionInput->value()) : "";
-  if (!m_newKeybindChord.has_value()) {
-    m_keybindNotice = "Record a chord first, then enter the action or command.";
-    m_keybindNoticeError = true;
-    requestRebuild();
-    return;
-  }
-  if (action.empty()) {
-    m_keybindNotice = "Enter an Umbriel action or a `spawn <command>` string.";
-    m_keybindNoticeError = true;
-    requestRebuild();
-    return;
-  }
-
-  const std::string chord = keybinds::formatChord(*m_newKeybindChord, m_keybindModKey);
-  if (keybindChordInUse(chord, {})) {
-    requestRebuild();
-    return;
-  }
-
-  keybinds::Binding binding;
-  binding.chord = chord;
-  binding.action = action;
-  binding.managed = true;
-  keybinds::writeBinding(m_store, binding);
-  m_newKeybindChord.reset();
-  m_newKeybindAction.clear();
-  m_keybindNotice = "Keybind staged. Press Apply to write it to the managed settings file.";
-  m_keybindNoticeError = false;
-  reloadKeybinds();
-  requestRebuild();
-}
-
-bool SettingsWindow::keybindChordInUse(std::string_view chord, std::string_view skipChord) {
-  const std::string canonical = keybinds::canonicalChord(chord, m_keybindModKey);
-  for (const keybinds::Binding& binding : m_keybinds.bindings) {
-    if (!skipChord.empty() && binding.chord == skipChord) {
-      continue;
-    }
-    if (keybinds::canonicalChord(binding.chord, m_keybindModKey) == canonical) {
-      m_keybindNotice = "That chord is already bound to " + keybinds::actionTitle(binding) + ".";
-      m_keybindNoticeError = true;
-      return true;
-    }
-  }
-  return false;
-}
-
-void SettingsWindow::bindAvailableAction(std::string_view action, std::string_view chordSpec) {
-  if (!m_store.loaded()) {
-    return;
-  }
-  const std::string chord = StringUtils::trim(chordSpec);
-  if (chord.empty() || action.empty()) {
-    return;
-  }
-  if (keybindChordInUse(chord, {})) {
-    requestRebuild();
-    return;
-  }
-
-  keybinds::Binding binding;
-  binding.chord = chord;
-  binding.action = std::string(action);
-  binding.managed = true;
-  keybinds::writeBinding(m_store, binding);
-  m_keybindNotice = "Keybind staged. Press Apply to write it to the managed settings file.";
-  m_keybindNoticeError = false;
-  reloadKeybinds();
-  requestRebuild();
-}
-
-void SettingsWindow::commitKeybindAction(
-    std::string_view chord, std::string_view action, std::string_view release, std::string_view submap
-) {
-  const std::string trimmed = StringUtils::trim(action);
-  if (trimmed.empty()) {
-    m_keybindNotice = "An action cannot be empty.";
-    m_keybindNoticeError = true;
-    requestRebuild();
-    return;
-  }
-
-  const auto it = std::ranges::find_if(m_keybinds.bindings, [chord](const keybinds::Binding& binding) {
-    return binding.chord == chord;
-  });
-  if (it == m_keybinds.bindings.end()) {
-    return;
-  }
-
-  keybinds::Binding updated = *it;
-  updated.action = trimmed;
-  const std::string trimmedRelease = StringUtils::trim(release);
-  updated.release = trimmedRelease.empty() ? std::nullopt : std::optional<std::string>(trimmedRelease);
-  const std::string trimmedSubmap = StringUtils::trim(submap);
-  updated.submap = trimmedSubmap.empty() ? std::nullopt : std::optional<std::string>(trimmedSubmap);
-  updated.managed = true;
-  updated.actionShadowed = false;
-  updated.activeAction.clear();
-  keybinds::writeBinding(m_store, updated);
-  m_editingKeybindChord.clear();
-  m_editingKeybindAction.clear();
-  m_editingKeybindRelease.clear();
-  m_editingKeybindSubmap.clear();
-  m_keybindNotice = "Keybind staged. Press Apply to write it to the managed settings file.";
-  m_keybindNoticeError = false;
-  reloadKeybinds();
-  requestRebuild();
-}
-
-void SettingsWindow::commitKeybindChord(const keybinds::Binding& binding, std::string_view newChord) {
-  if (!binding.managed || !binding.keyboardEditable) {
-    return;
-  }
-  const std::string formatted = StringUtils::trim(newChord);
-  if (formatted.empty()) {
-    return;
-  }
-  if (keybindChordInUse(formatted, binding.chord)) {
-    requestRebuild();
-    return;
-  }
-
-  keybinds::removeBinding(m_store, binding.chord);
-  keybinds::Binding updated = binding;
-  updated.chord = formatted;
-  updated.managed = true;
-  keybinds::writeBinding(m_store, updated);
-  m_keybindNotice = "Chord staged. Press Apply to write it to the managed settings file.";
-  m_keybindNoticeError = false;
-  reloadKeybinds();
-  requestRebuild();
-}
-
-void SettingsWindow::deleteKeybind(std::string_view chord) {
-  const auto it = std::ranges::find_if(m_keybinds.bindings, [chord](const keybinds::Binding& binding) {
-    return binding.chord == chord;
-  });
-  if (it == m_keybinds.bindings.end() || !it->managed) {
-    return;
-  }
-  keybinds::removeBinding(m_store, chord);
-  m_keybindNotice = "Managed override removed. Press Apply to update the compositor.";
-  m_keybindNoticeError = false;
-  reloadKeybinds();
-  requestRebuild();
-}
-
 bool SettingsWindow::onPointerEvent(const PointerEvent& event) {
   if (m_surface == nullptr) {
     return false;
@@ -1649,16 +1405,16 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     m_selectPopup->onKeyboardEvent(event);
     return;
   }
-  if (m_keybindRecordingCount == 0 && event.pressed && !event.preedit && event.sym == XKB_KEY_Escape) {
+  if (event.pressed && !event.preedit && event.sym == XKB_KEY_Escape) {
     close();
     return;
   }
-  if (m_keybindRecordingCount == 0 && event.pressed && !event.preedit
+  if (event.pressed && !event.preedit
       && (event.modifiers & KeyMod::Ctrl) != 0 && (event.sym == XKB_KEY_r || event.sym == XKB_KEY_R)) {
     reloadConfiguration();
     return;
   }
-  if (m_keybindRecordingCount == 0 && event.pressed && !event.preedit
+  if (event.pressed && !event.preedit
       && (event.modifiers & KeyMod::Ctrl) != 0 && (event.sym == XKB_KEY_f || event.sym == XKB_KEY_F)) {
     if (m_searchInput != nullptr) {
       m_inputDispatcher.setFocus(m_searchInput->inputArea());

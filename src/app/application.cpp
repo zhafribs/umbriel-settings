@@ -1,7 +1,6 @@
 #include "app/application.h"
 
 #include "app/palette.h"
-#include "app/shortcuts_inhibit.h"
 #include "app/window.h"
 #include "core/deferred_call.h"
 #include "core/log.h"
@@ -219,11 +218,10 @@ bool Application::initialize(
 
   app::installPalette(m_state);
 
-  ShortcutsInhibit& shortcuts = m_wayland.extension<ShortcutsInhibit>();
   m_window = std::make_unique<SettingsWindow>();
   m_window->setOnClose([this]() { m_running = false; });
   if (!m_window->initialize(
-          m_wayland, m_renderContext, m_uiScale, m_state, m_assets, &shortcuts, std::move(initialPage)
+          m_wayland, m_renderContext, m_uiScale, m_state, m_assets, std::move(initialPage)
       )) {
     m_window.reset();
     return false;
