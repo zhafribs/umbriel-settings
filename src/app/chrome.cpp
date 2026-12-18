@@ -222,9 +222,8 @@ std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
         .glyph = std::string(info.glyph),
         .fontSize = Style::fontSizeCaption * scale,
         .glyphSize = 18.0F * scale,
-        .selected = selected,
         .contentAlign = ButtonContentAlign::Start,
-        .variant = ButtonVariant::Tab,
+        .variant = selected ? ButtonVariant::TabActive : ButtonVariant::Tab,
         .minHeight = Style::controlHeightSm * scale,
         .paddingV = Style::spaceXs * scale,
         .paddingH = 10.0F * scale,
@@ -232,8 +231,8 @@ std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
         .styleRadius = Style::radiusMd,
         .styleRadiusScale = scale,
         .onClick = [this, page]() { selectPage(page, true); },
-        .configure = [](Button& button) {
-          if (button.label() != nullptr) {
+        .configure = [selected](Button& button) {
+          if (selected && button.label() != nullptr) {
             button.label()->setFontWeight(FontWeight::Bold);
           }
           button.setTabStop(false);
