@@ -25,7 +25,7 @@ enum class KeybindRejection : std::uint8_t {
   Printable, // A printable key without a meaningful modifier.
 };
 
-// Records a KeyChord from live keyboard input. Super is opt-in.
+// Records a KeyChord from live keyboard input. Rejects any chord involving Super.
 class KeybindRecorder : public Flex {
 public:
   KeybindRecorder();
@@ -41,14 +41,17 @@ public:
   // Called when a recorded chord is refused; recording stops without committing.
   void setOnReject(std::function<void(KeybindRejection)> callback);
   void setModifierPolicy(ModifierPolicy policy);
-  void setAllowSuper(bool allowed);
+  void setTabFocusKey(std::string key);
+  // By default Super/Windows keys are rejected (Noctalia's own keybinds never
+  // use them). Compositor global shortcuts are Meta-based, so hosts that edit
+  // those (Kinetic Settings) must opt in.
+  void setSuperAllowed(bool allowed);
   // When enabled, Escape cancels an in-progress recording instead of being
   // committed (and instead of propagating to the window as a close gesture).
   void setEscapeCancels(bool enabled);
   // Reports recording state transitions so hosts can suppress window-level
-  // key handling and hold a shortcuts inhibitor during capture.
+  // key handling (e.g. Escape-to-close) during capture.
   void setOnRecordingChanged(std::function<void(bool)> callback);
-  void setTabFocusKey(std::string key);
 
   bool isRecording() const noexcept { return m_recording; }
 
@@ -81,9 +84,9 @@ private:
   float m_scale = 1.0F;
   bool m_recording = false;
   bool m_enabled = true;
-  bool m_allowSuper = false;
+  ModifierPolicy m_modifierPolicy = ModifierPolicy::Required;
+  bool m_superAllowed = false;
   bool m_escapeCancels = false;
   std::function<void(bool)> m_onRecordingChanged;
-  ModifierPolicy m_modifierPolicy = ModifierPolicy::Required;
   VisualState m_visualState = VisualState::Idle;
 };

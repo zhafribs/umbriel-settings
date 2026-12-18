@@ -19,7 +19,7 @@ library from Noctalia Settings (vendored under `vendor/noctalia-ui/`).
 | `src/core/desktop/` | Icons, cursors, default apps, desktop-entry catalog, MIME apps. |
 | `src/core/system/` | Command execution, GSettings, XDG dirs, Umbriel wrapper, external-edit detection. |
 | `tests/` | Unit/integration tests (`core`, `desktop`, `schema` binaries). |
-| `vendor/noctalia-ui/` | Upstream Noctalia `lib/` (5.8.0) + local patches. |
+| `vendor/noctalia-ui/` | Upstream Noctalia `lib/` (5.6.0) + local patches. |
 | `vendor/patches/` | Local vendor patches applied by `scripts/sync-noctalia-ui.sh`. |
 
 ## Data flow

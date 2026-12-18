@@ -1,11 +1,11 @@
 # Vendored Noctalia UI
 
-`vendor/noctalia-ui/` is Noctalia's `lib/` directory pinned to 5.8.0, plus a
+`vendor/noctalia-ui/` is Noctalia's `lib/` directory pinned to 5.6.0, plus a
 small set of local patches needed by Umbriel Settings.
 
 ## Layout
 
-- `vendor/noctalia-ui/` — upstream copy (`VERSION` = `5.8.0`).
+- `vendor/noctalia-ui/` — upstream copy (`VERSION` = `5.6.0`).
 - `vendor/patches/0001-umbriel-local-patches.patch` — server-side decoration
   request, keybind recorder fixes, and the matching `meson.build` entry.
 - `scripts/sync-noctalia-ui.sh [path-to-noctalia/lib]` — replaces the vendored
@@ -18,7 +18,7 @@ small set of local patches needed by Umbriel Settings.
   code in `src/` or add a patch under `vendor/patches/` and refresh it with
   `git diff --no-index` against a clean upstream copy.
 - Upstream source for the current pin:
-  `https://github.com/noctalia-dev/noctalia/tree/193d8644a0b03c85dca39f66d760c0a38422e0ee/lib`.
+  `https://github.com/noctalia-dev/noctalia/tree/v5.6.0/lib`.
 - Noctalia and its UI library are MIT licensed; see `CREDITS.md`.
 
 ## Updating

@@ -1,6 +1,22 @@
+diff -ruN a/core/input/key_chord.cpp b/core/input/key_chord.cpp
+--- a/core/input/key_chord.cpp	2026-11-20 22:21:52.000000000 +0800
++++ b/core/input/key_chord.cpp	2026-12-18 19:36:19.214205373 +0800
+@@ -175,6 +175,12 @@
+     }
+     out += part;
+   };
++  if ((chord.modifiers & KeyMod::Super) != 0) {
++    // Compositor global shortcuts call this key "Meta" (the Qt/KDE name); the
++    // shell's own keybinds never use it, so the label only appears for chords
++    // from external sources (e.g. Kinetic Settings).
++    appendPart("Meta");
++  }
+   if ((chord.modifiers & KeyMod::Ctrl) != 0) {
+     appendPart("Ctrl");
+   }
 diff -ruN a/meson.build b/meson.build
---- a/meson.build	1970-01-01 07:30:01.000000000 +0730
-+++ b/meson.build	2026-12-16 10:49:24.723630210 +0800
+--- a/meson.build	2026-11-20 22:21:52.000000000 +0800
++++ b/meson.build	2026-12-18 19:36:19.214971746 +0800
 @@ -90,6 +90,8 @@
      _noctalia_ui_protos_dir / 'stable/viewporter/viewporter.xml'],
    ['text-input-unstable-v3', files('protocols/text-input-unstable-v3.xml')],
@@ -11,20 +27,107 @@ diff -ruN a/meson.build b/meson.build
    _noctalia_ui_h = custom_target(_noctalia_ui_p[0] + '-client-header',
      input:   _noctalia_ui_p[1],
 @@ -214,6 +216,7 @@
-   'wayland/text_input_service.cpp',
    'wayland/toplevel_surface.cpp',
    'wayland/wayland_connection.cpp',
-+  'wayland/xdg_decoration_globals.cpp',
    'wayland/wayland_seat.cpp',
++  'wayland/xdg_decoration_globals.cpp',
  )
  
+ if get_option('b_sanitize') != 'none'
+diff -ruN a/ui/builders.cpp b/ui/builders.cpp
+--- a/ui/builders.cpp	2026-11-20 22:21:52.000000000 +0800
++++ b/ui/builders.cpp	2026-12-18 19:36:19.221620692 +0800
+@@ -1007,12 +1007,21 @@
+     if (props.modifierPolicy.has_value()) {
+       control->setModifierPolicy(*props.modifierPolicy);
+     }
++    if (props.allowSuper.has_value()) {
++      control->setSuperAllowed(*props.allowSuper);
++    }
++    if (props.escapeCancels.has_value()) {
++      control->setEscapeCancels(*props.escapeCancels);
++    }
+     if (props.enabled.has_value()) {
+       control->setEnabled(*props.enabled);
+     }
+     if (props.onCommit) {
+       control->setOnCommit(std::move(props.onCommit));
+     }
++    if (props.onRecordingChanged) {
++      control->setOnRecordingChanged(std::move(props.onRecordingChanged));
++    }
+     if (props.onReject) {
+       control->setOnReject(std::move(props.onReject));
+     }
+diff -ruN a/ui/builders.h b/ui/builders.h
+--- a/ui/builders.h	2026-11-20 22:21:52.000000000 +0800
++++ b/ui/builders.h	2026-12-18 19:36:19.221620692 +0800
+@@ -538,6 +538,8 @@
+     std::optional<std::string> unsetPlaceholder = std::nullopt;
+     std::optional<std::string> recordingPlaceholder = std::nullopt;
+     std::optional<ModifierPolicy> modifierPolicy = std::nullopt;
++    std::optional<bool> allowSuper = std::nullopt;
++    std::optional<bool> escapeCancels = std::nullopt;
+     std::optional<float> width = std::nullopt;
+     std::optional<float> height = std::nullopt;
+     std::optional<float> flexGrow = std::nullopt;
+@@ -545,6 +547,7 @@
+     std::optional<bool> visible = std::nullopt;
+     std::optional<bool> participatesInLayout = std::nullopt;
+     std::function<void(KeyChord)> onCommit = nullptr;
++    std::function<void(bool)> onRecordingChanged = nullptr;
+     std::function<void(KeybindRejection)> onReject = nullptr;
+     std::function<void(KeybindRecorder&)> configure = nullptr;
+   };
+@@ -635,4 +638,9 @@
+     return container;
+   }
+ 
++  // Fallback for keybind recorders created without an onReject handler. Hosts that
++  // surface rejections (the shell notifies) install it once at startup; recorders
++  // with their own onReject never call it.
++  void setDefaultKeybindRejectionHandler(std::function<void(KeybindRejection)> handler);
++
+ } // namespace ui
+diff -ruN a/ui/controls/input.cpp b/ui/controls/input.cpp
+--- a/ui/controls/input.cpp	2026-11-20 22:21:52.000000000 +0800
++++ b/ui/controls/input.cpp	2026-12-18 19:36:19.221747866 +0800
+@@ -663,6 +663,12 @@
+ 
+ void Input::setTextClipboard(TextClipboard* clipboard) noexcept { g_clipboard = clipboard; }
+ 
++void Input::copyToClipboard(std::string_view text) {
++  if (g_clipboard != nullptr) {
++    g_clipboard->setClipboardText(std::string(text));
++  }
++}
++
+ TextClipboard* Input::textClipboard() noexcept { return g_clipboard; }
+ 
+ void Input::setValidateKeyMatcher(std::function<bool(std::uint32_t, std::uint32_t)> matcher) noexcept {
+diff -ruN a/ui/controls/input.h b/ui/controls/input.h
+--- a/ui/controls/input.h	2026-11-20 22:21:52.000000000 +0800
++++ b/ui/controls/input.h	2026-12-18 19:36:19.221747866 +0800
+@@ -84,6 +84,10 @@
+ 
+   // Set once at application startup; all Input instances use this for Ctrl+C/X/V.
+   static void setTextClipboard(TextClipboard* clipboard) noexcept;
++  /// Copy text to the system clipboard through the transport installed by
++  /// setTextClipboard(). Lets non-Input controls offer a copy action; no-op
++  /// when no transport is installed.
++  static void copyToClipboard(std::string_view text);
+   static TextClipboard* textClipboard() noexcept;
+   /// Submit invokes onSubmit only when this matcher returns true (Application wires ConfigService validate keybinds).
+   static void setValidateKeyMatcher(std::function<bool(std::uint32_t sym, std::uint32_t modifiers)> matcher) noexcept;
 diff -ruN a/ui/controls/keybind_recorder.cpp b/ui/controls/keybind_recorder.cpp
---- a/ui/controls/keybind_recorder.cpp	1970-01-01 07:30:01.000000000 +0730
-+++ b/ui/controls/keybind_recorder.cpp	2026-12-16 10:49:24.726630112 +0800
-@@ -20,6 +20,64 @@
+--- a/ui/controls/keybind_recorder.cpp	2026-11-20 22:21:52.000000000 +0800
++++ b/ui/controls/keybind_recorder.cpp	2026-12-18 19:36:19.221747866 +0800
+@@ -19,6 +19,66 @@
  
    constexpr float kRecorderMinWidth = 220.0F;
  
++  std::function<void(KeybindRejection)> gDefaultOnReject;
++
 +  // Maps a modifier keysym to its KeyMod bit so we can track held modifiers
 +  // from the key symbols themselves. The compositor's key-event `modifiers`
 +  // bitmask drops the Meta/Super bit on this fork (xkb LOGO is not reflected),
@@ -86,10 +189,29 @@ diff -ruN a/ui/controls/keybind_recorder.cpp b/ui/controls/keybind_recorder.cpp
  } // namespace
  
  KeybindRecorder::KeybindRecorder() {
-@@ -162,6 +220,12 @@
+@@ -148,11 +208,31 @@
+   exitRecording(false);
+   if (m_onReject) {
+     m_onReject(reason);
++    return;
++  }
++  if (gDefaultOnReject) {
++    gDefaultOnReject(reason);
+   }
+ }
  
- void KeybindRecorder::setAllowSuper(bool allowed) { m_allowSuper = allowed; }
+ void KeybindRecorder::setModifierPolicy(ModifierPolicy policy) { m_modifierPolicy = policy; }
  
++void KeybindRecorder::setSuperAllowed(bool allowed) {
++  if (m_superAllowed == allowed) {
++    return;
++  }
++  m_superAllowed = allowed;
++  if (m_recording) {
++    refreshLabel();
++  }
++}
++
 +void KeybindRecorder::setEscapeCancels(bool enabled) { m_escapeCancels = enabled; }
 +
 +void KeybindRecorder::setOnRecordingChanged(std::function<void(bool)> callback) {
@@ -99,7 +221,7 @@ diff -ruN a/ui/controls/keybind_recorder.cpp b/ui/controls/keybind_recorder.cpp
  void KeybindRecorder::setTabFocusKey(std::string key) {
    if (m_inputArea != nullptr) {
      m_inputArea->setTabFocusKey(std::move(key));
-@@ -193,8 +257,15 @@
+@@ -184,8 +264,15 @@
      return;
    }
  
@@ -111,12 +233,12 @@ diff -ruN a/ui/controls/keybind_recorder.cpp b/ui/controls/keybind_recorder.cpp
 +  }
 +
    // Must run before the modifier-preview branch so a bare Super press is also caught.
--  if (!m_allowSuper && ((modifiers & KeyMod::Super) != 0 || KeySymbol::isSuperModifier(sym))) {
-+  if (!m_allowSuper && (((m_pendingModifiers | modifiers) & KeyMod::Super) != 0 || KeySymbol::isSuperModifier(sym))) {
+-  if ((modifiers & KeyMod::Super) != 0 || KeySymbol::isSuperModifier(sym)) {
++  if (!m_superAllowed && (((m_pendingModifiers | modifiers) & KeyMod::Super) != 0 || KeySymbol::isSuperModifier(sym))) {
      reject(KeybindRejection::Super);
      return;
    }
-@@ -205,29 +276,40 @@
+@@ -196,29 +283,40 @@
    }
  
    if (KeySymbol::isModifier(sym)) {
@@ -150,7 +272,7 @@ diff -ruN a/ui/controls/keybind_recorder.cpp b/ui/controls/keybind_recorder.cpp
      return;
    }
  
--  const std::uint32_t cleanModifiers = m_allowSuper ? modifiers : modifiers & ~KeyMod::Super;
+-  const std::uint32_t cleanModifiers = modifiers & ~KeyMod::Super;
 +  std::uint32_t effectiveModifiers = m_pendingModifiers | modifiers;
 +  // Shift is not a modifier for keys whose shifted form is a different
 +  // character (1 -> !): record the symbol and drop Shift, matching
@@ -158,11 +280,11 @@ diff -ruN a/ui/controls/keybind_recorder.cpp b/ui/controls/keybind_recorder.cpp
 +  if ((effectiveModifiers & KeyMod::Shift) != 0 && !shiftAllowedAsModifier(sym)) {
 +    effectiveModifiers &= ~KeyMod::Shift;
 +  }
-+  const std::uint32_t cleanModifiers = m_allowSuper ? effectiveModifiers : (effectiveModifiers & ~KeyMod::Super);
++  const std::uint32_t cleanModifiers = m_superAllowed ? effectiveModifiers : (effectiveModifiers & ~KeyMod::Super);
    KeyChord chord{.sym = sym, .modifiers = cleanModifiers};
    m_chord = chord;
    if (m_onCommit) {
-@@ -241,7 +323,7 @@
+@@ -232,7 +330,7 @@
      return;
    }
    if (KeySymbol::isModifier(sym)) {
@@ -171,7 +293,7 @@ diff -ruN a/ui/controls/keybind_recorder.cpp b/ui/controls/keybind_recorder.cpp
      refreshLabel();
    }
  }
-@@ -253,6 +335,9 @@
+@@ -244,6 +342,9 @@
    m_recording = true;
    m_inputArea->setCapturesAllKeys(true);
    m_pendingModifiers = 0;
@@ -181,64 +303,68 @@ diff -ruN a/ui/controls/keybind_recorder.cpp b/ui/controls/keybind_recorder.cpp
    applyVisualState(VisualState::Recording);
    refreshLabel();
  }
-@@ -264,6 +349,9 @@
+@@ -255,6 +356,9 @@
    m_recording = false;
    m_inputArea->setCapturesAllKeys(false);
    m_pendingModifiers = 0;
 +  if (m_onRecordingChanged) {
 +    m_onRecordingChanged(false);
 +  }
-   applyVisualState(m_inputArea->focused() ? VisualState::Focused : VisualState::Idle);
+   applyVisualState(VisualState::Idle);
    refreshLabel();
  }
-@@ -277,6 +365,9 @@
+@@ -268,6 +372,9 @@
      if (m_pendingModifiers != 0) {
        const KeyChord preview{.sym = 0, .modifiers = m_pendingModifiers};
        std::string text;
-+      if (m_allowSuper && (preview.modifiers & KeyMod::Super) != 0) {
++      if (m_superAllowed && (preview.modifiers & KeyMod::Super) != 0) {
 +        text += "Meta + ";
 +      }
        if ((preview.modifiers & KeyMod::Ctrl) != 0) {
          text += "Ctrl + ";
        }
-@@ -286,9 +377,6 @@
-       if ((preview.modifiers & KeyMod::Shift) != 0) {
-         text += "Shift + ";
-       }
--      if ((preview.modifiers & KeyMod::Super) != 0) {
--        text += "Super + ";
--      }
-       text += "…";
-       m_label->setText(text);
-     } else {
+@@ -342,3 +449,9 @@
+     break;
+   }
+ }
++
++namespace ui {
++  void setDefaultKeybindRejectionHandler(std::function<void(KeybindRejection)> handler) {
++    gDefaultOnReject = std::move(handler);
++  }
++} // namespace ui
 diff -ruN a/ui/controls/keybind_recorder.h b/ui/controls/keybind_recorder.h
---- a/ui/controls/keybind_recorder.h	1970-01-01 07:30:01.000000000 +0730
-+++ b/ui/controls/keybind_recorder.h	2026-12-16 10:49:24.726630112 +0800
-@@ -42,6 +42,12 @@
+--- a/ui/controls/keybind_recorder.h	2026-11-20 22:21:52.000000000 +0800
++++ b/ui/controls/keybind_recorder.h	2026-12-18 19:36:19.221747866 +0800
+@@ -42,6 +42,16 @@
    void setOnReject(std::function<void(KeybindRejection)> callback);
    void setModifierPolicy(ModifierPolicy policy);
-   void setAllowSuper(bool allowed);
+   void setTabFocusKey(std::string key);
++  // By default Super/Windows keys are rejected (Noctalia's own keybinds never
++  // use them). Compositor global shortcuts are Meta-based, so hosts that edit
++  // those (Kinetic Settings) must opt in.
++  void setSuperAllowed(bool allowed);
 +  // When enabled, Escape cancels an in-progress recording instead of being
 +  // committed (and instead of propagating to the window as a close gesture).
 +  void setEscapeCancels(bool enabled);
 +  // Reports recording state transitions so hosts can suppress window-level
-+  // key handling and hold a shortcuts inhibitor during capture.
++  // key handling (e.g. Escape-to-close) during capture.
 +  void setOnRecordingChanged(std::function<void(bool)> callback);
-   void setTabFocusKey(std::string key);
  
    bool isRecording() const noexcept { return m_recording; }
-@@ -76,6 +82,8 @@
+ 
+@@ -75,5 +85,8 @@
    bool m_recording = false;
    bool m_enabled = true;
-   bool m_allowSuper = false;
+   ModifierPolicy m_modifierPolicy = ModifierPolicy::Required;
++  bool m_superAllowed = false;
 +  bool m_escapeCancels = false;
 +  std::function<void(bool)> m_onRecordingChanged;
-   ModifierPolicy m_modifierPolicy = ModifierPolicy::Required;
    VisualState m_visualState = VisualState::Idle;
  };
 diff -ruN a/wayland/toplevel_surface.cpp b/wayland/toplevel_surface.cpp
---- a/wayland/toplevel_surface.cpp	1970-01-01 07:30:01.000000000 +0730
-+++ b/wayland/toplevel_surface.cpp	2026-12-16 10:49:24.728630046 +0800
+--- a/wayland/toplevel_surface.cpp	2026-11-20 22:21:52.000000000 +0800
++++ b/wayland/toplevel_surface.cpp	2026-12-18 19:36:19.224328356 +0800
 @@ -2,6 +2,8 @@
  
  #include "core/log.h"
@@ -275,7 +401,7 @@ diff -ruN a/wayland/toplevel_surface.cpp b/wayland/toplevel_surface.cpp
    if (!config.title.empty()) {
      xdg_toplevel_set_title(m_toplevel, config.title.c_str());
    }
-@@ -254,7 +269,19 @@
+@@ -252,7 +267,19 @@
  void ToplevelSurface::
      handleToplevelWmCapabilities(void* /*data*/, xdg_toplevel* /*toplevel*/, wl_array* /*capabilities*/) {}
  
@@ -296,8 +422,8 @@ diff -ruN a/wayland/toplevel_surface.cpp b/wayland/toplevel_surface.cpp
      if (const auto callback = m_roleDestroyingCallback) {
        callback();
 diff -ruN a/wayland/toplevel_surface.h b/wayland/toplevel_surface.h
---- a/wayland/toplevel_surface.h	1970-01-01 07:30:01.000000000 +0730
-+++ b/wayland/toplevel_surface.h	2026-12-16 10:49:24.728630046 +0800
+--- a/wayland/toplevel_surface.h	2026-11-20 22:21:52.000000000 +0800
++++ b/wayland/toplevel_surface.h	2026-12-18 19:36:19.224328356 +0800
 @@ -11,6 +11,7 @@
  struct wl_output;
  struct xdg_surface;
@@ -314,7 +440,7 @@ diff -ruN a/wayland/toplevel_surface.h b/wayland/toplevel_surface.h
  };
  
  class ToplevelSurface : public Surface {
-@@ -64,12 +66,16 @@
+@@ -63,12 +65,16 @@
    static void
    handleToplevelConfigureBounds(void* data, xdg_toplevel* toplevel, std::int32_t width, std::int32_t height);
    static void handleToplevelWmCapabilities(void* data, xdg_toplevel* toplevel, wl_array* capabilities);
@@ -333,7 +459,7 @@ diff -ruN a/wayland/toplevel_surface.h b/wayland/toplevel_surface.h
    std::function<void()> m_roleDestroyingCallback;
 diff -ruN a/wayland/xdg_decoration_globals.cpp b/wayland/xdg_decoration_globals.cpp
 --- a/wayland/xdg_decoration_globals.cpp	1970-01-01 07:30:00.000000000 +0730
-+++ b/wayland/xdg_decoration_globals.cpp	2026-12-16 10:34:50.246818104 +0800
++++ b/wayland/xdg_decoration_globals.cpp	2026-12-18 19:36:19.224328356 +0800
 @@ -0,0 +1,30 @@
 +#include "wayland/xdg_decoration_globals.h"
 +
@@ -367,7 +493,7 @@ diff -ruN a/wayland/xdg_decoration_globals.cpp b/wayland/xdg_decoration_globals.
 +}
 diff -ruN a/wayland/xdg_decoration_globals.h b/wayland/xdg_decoration_globals.h
 --- a/wayland/xdg_decoration_globals.h	1970-01-01 07:30:00.000000000 +0730
-+++ b/wayland/xdg_decoration_globals.h	2026-12-16 10:34:50.245316700 +0800
++++ b/wayland/xdg_decoration_globals.h	2026-12-18 19:36:19.224328356 +0800
 @@ -0,0 +1,21 @@
 +#pragma once
 +
