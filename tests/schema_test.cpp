@@ -1009,7 +1009,7 @@ namespace {
         expect(!meta.description.empty(), "appearance leaf has a description");
       }
     }
-    expect(paths.size() == 47, "appearance curated leaf count");
+    expect(paths.size() == 46, "appearance curated leaf count");
     expect(schema_meta::fieldMeta("appearance.border_width").unit == "px", "px unit");
     expect(schema_meta::fieldMeta("appearance.drag_opacity").unit.empty(), "factor unit");
     expect(schema_meta::fieldMeta("appearance.tab_bar.max_tabs").unit.empty(), "count unit");

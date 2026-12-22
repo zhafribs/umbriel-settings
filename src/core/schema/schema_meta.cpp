@@ -89,8 +89,6 @@ namespace {
         {"appearance.tab_bar.hide_when_single",
          {.label = "Hide with one tab", .unit = "",
           .description = "Hide the tab bar when only one tab is open."}},
-        {"appearance.tab_bar.style",
-         {.label = "Tab style", .unit = "", .description = "Visual style of tabs."}},
         {"appearance.tab_bar.position",
          {.label = "Tab bar position", .unit = "", .description = "Where the tab bar is placed."}},
         {"appearance.tab_bar.height",
@@ -595,7 +593,6 @@ namespace schema_meta {
             .paths = {
                 "appearance.tab_bar.visible",
                 "appearance.tab_bar.hide_when_single",
-                "appearance.tab_bar.style",
                 "appearance.tab_bar.position",
                 "appearance.tab_bar.height",
                 "appearance.tab_bar.font",
