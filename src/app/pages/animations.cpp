@@ -205,26 +205,6 @@ std::unique_ptr<Node> SettingsWindow::buildAnimationsPage(Renderer& renderer, fl
     page->addChild(std::move(notice));
   }
 
-  if (!searching) {
-    Flex* basics = addSection(*page, "How animations work", scale);
-    const auto addLine = [&](std::string_view text) {
-      basics->addChild(makeLabel(
-          text, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-      ));
-    };
-    addLine("Each card controls one event. Enabled turns it on or off, Duration sets length in milliseconds, "
-            "and Curve shapes the motion. Unset rows inherit the defaults from General. A spring curve sets its "
-            "own length, so Duration is ignored with springs.");
-    addLine("Curve accepts a built-in name (easeout, snappy, bouncy, elastic), a cubic Bezier like "
-            "\"0.1,0.9,0.2,1\", or a spring like \"spring:1,900\". Lower damping bounces more; higher stiffness "
-            "settles faster.");
-    addLine("Style picks the built-in transition for windows and workspaces. Scale sets the Popin/Minimize size. "
-            "Effect chooses a custom animation preset and replaces Style/Scale. Dim and Blur control shades and "
-            "blur behind dialogs, unfocused windows, and scratchpads.");
-    addLine("Example: make windows open faster -> Windows in -> set Curve to spring:1,1400, or set Curve to "
-            "easeout and lower Duration to 150 ms.");
-  }
-
   std::size_t visibleRows = 0;
   for (const Group& group : groups) {
     Flex* body = nullptr;

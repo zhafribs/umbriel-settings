@@ -438,6 +438,79 @@ namespace {
     });
   }
 
+  std::unique_ptr<Node> buildCurve(const schema_form::Context& context) {
+    struct CurvePreset {
+      const char* value;
+      const char* label;
+    };
+    static constexpr CurvePreset kPresets[] = {
+        {"easeout", "Ease out"},
+        {"snappy", "Snappy"},
+        {"linear", "Linear"},
+        {"easein", "Ease in"},
+        {"easeinout", "Ease in-out"},
+        {"easeoutback", "Overshoot (back)"},
+        {"bounce", "Bounce"},
+        {"elastic", "Elastic"},
+        {"smooth", "Smooth spring"},
+        {"bouncy", "Bouncy spring"},
+        {"stiff", "Stiff spring"},
+        {"defaultspring", "Default spring"},
+    };
+
+    const std::string current = stringValue(context);
+    std::vector<std::string> labels;
+    std::vector<std::string> values;
+    labels.push_back(context.defaultLabel.empty() ? std::string("Default") : context.defaultLabel);
+    values.emplace_back();
+
+    std::size_t selected = 0;
+    bool matched = current.empty();
+    for (const CurvePreset& preset : kPresets) {
+      labels.emplace_back(preset.label);
+      values.emplace_back(preset.value);
+      if (!matched && current == preset.value) {
+        selected = values.size() - 1;
+        matched = true;
+      }
+    }
+    if (!matched) {
+      labels.push_back("Custom: " + current);
+      values.push_back(current);
+      selected = values.size() - 1;
+    }
+
+    const auto publish = [values = std::move(values), clear = context.clear,
+                          stage = context.stage](std::size_t index) {
+      if (index >= values.size()) {
+        return;
+      }
+      if (values[index].empty()) {
+        if (clear != nullptr) {
+          clear();
+        } else if (stage != nullptr) {
+          stage(nlohmann::json(""));
+        }
+        return;
+      }
+      if (stage != nullptr) {
+        stage(nlohmann::json(values[index]));
+      }
+    };
+
+    return ui::select({
+        .options = std::move(labels),
+        .selectedIndex = selected,
+        .fontSize = Style::fontSizeBody * context.scale,
+        .controlHeight = Style::controlHeight * context.scale,
+        .glyphSize = Style::fontSizeBody * context.scale,
+        .enabled = context.enabled,
+        .width = 230.0F * context.scale,
+        .height = Style::controlHeight * context.scale,
+        .onSelectionChanged = [publish](std::size_t index, std::string_view /*label*/) { publish(index); },
+    });
+  }
+
   bool parseNumberList(std::string_view text, std::vector<double>& values) {
     values.clear();
     std::size_t index = 0;
@@ -693,6 +766,8 @@ namespace schema_form {
       return buildEnum(context);
 
     case schema::Kind::String:
+      return context.option.format == "curve" ? buildCurve(context) : buildString(context);
+
     case schema::Kind::Color:
       return buildString(context);
 
