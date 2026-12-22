@@ -230,6 +230,7 @@ private:
   umbriel::State m_state;
   app::AssetPaths m_assets;
   float m_uiScale = 1.0F;
+  float m_sceneWidth = 1100.0F;
 
   std::unique_ptr<ToplevelSurface> m_surface;
   std::unique_ptr<SelectDropdownPopup> m_selectPopup;

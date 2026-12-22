@@ -241,8 +241,11 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
     const float modelWidth = std::max(1.0F, maxX - minX);
     const float modelHeight = std::max(1.0F, maxY - minY);
 
-    const float baseWidth = 700.0F;
-    const float baseHeight = std::clamp(baseWidth * modelHeight / modelWidth, 240.0F, 430.0F);
+    const float availableWidth = std::clamp(
+        m_sceneWidth - 300.0F * scale, 420.0F * scale, 1080.0F * scale
+    );
+    const float baseWidth = availableWidth / scale;
+    const float baseHeight = std::clamp(baseWidth * modelHeight / modelWidth, 240.0F, 620.0F);
     const float previewWidth = baseWidth * scale;
     const float previewHeight = baseHeight * scale;
     const float previewPadding = 22.0F * scale;
@@ -256,7 +259,7 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
     const float contentTop = (previewHeight - contentHeight) / 2.0F;
     const float contentRight = contentLeft + contentWidth;
     const float contentBottom = contentTop + contentHeight;
-    const float hotspotWidth = std::min(196.0F * scale, std::max(120.0F * scale, contentWidth * 0.31F));
+    const float hotspotWidth = std::min(230.0F * scale, std::max(140.0F * scale, contentWidth * 0.34F));
     const float hotspotHeight = 88.0F * scale;
 
     Flex* card = addSection(*page, "Desktop corners", scale);
@@ -395,6 +398,8 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
       auto title = makeLabel(
           corner.title, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
       );
+      title->setMaxLines(1);
+      title->setEllipsize(TextEllipsize::End);
       title->setFlexGrow(1.0F);
       header->addChild(std::move(title));
       header->addChild(makeBadge(

@@ -412,7 +412,7 @@ void SettingsWindow::prepareFrame(bool /*needsUpdate*/, bool needsLayout) {
   const bool firstBuild = m_sceneRoot == nullptr;
   const bool sizeChanged = !firstBuild && (m_lastWidth != floatWidth || m_lastHeight != floatHeight);
 
-  if (firstBuild || m_rebuildRequested) {
+  if (firstBuild || m_rebuildRequested || (sizeChanged && m_activePage == Page::HotCorners)) {
     buildScene(floatWidth, floatHeight);
     m_lastWidth = floatWidth;
     m_lastHeight = floatHeight;
@@ -437,6 +437,7 @@ void SettingsWindow::resizeSceneChrome(float width, float height) {
 
 void SettingsWindow::buildScene(float width, float height) {
   const float scale = m_uiScale;
+  m_sceneWidth = width;
   m_inputDispatcher.setSceneRoot(nullptr);
   if (m_surface != nullptr) {
     m_surface->setSceneRoot(nullptr);
