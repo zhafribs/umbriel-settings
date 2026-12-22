@@ -605,11 +605,11 @@ namespace {
       }
       if (leaf == "curve") {
         if (group == "global") {
-          return "Default easing curve for events without their own. Pick a preset: Ease out is standard, Snappy is "
-                 "faster, and spring presets can overshoot.";
+          return "Default easing curve for events without their own. Pick a preset, or Custom… for a spring or "
+                 "Bézier value; Ease out is standard and Snappy is faster.";
         }
-        return "Easing curve for the " + subject + ". Pick a preset; spring presets set their own speed and ignore "
-               "Duration.";
+        return "Easing curve for the " + subject + ". Pick a preset, or Custom… for a spring or Bézier value; "
+               "springs set their own speed and ignore Duration.";
       }
       if (leaf == "workspace_curve") {
         return "Curve for overview filmstrip movement between workspaces with the wheel, keyboard, or touchpad. "

@@ -465,20 +465,19 @@ namespace {
     values.emplace_back();
 
     std::size_t selected = 0;
-    bool matched = current.empty();
+    bool custom = false;
     for (const CurvePreset& preset : kPresets) {
       labels.emplace_back(preset.label);
       values.emplace_back(preset.value);
-      if (!matched && current == preset.value) {
+      if (!current.empty() && current == preset.value) {
         selected = values.size() - 1;
-        matched = true;
       }
     }
-    if (!matched) {
-      labels.push_back("Custom: " + current);
-      values.push_back(current);
-      selected = values.size() - 1;
+    if (!current.empty() && selected == 0) {
+      custom = true;
     }
+    const std::size_t customIndex = labels.size();
+    labels.push_back("Custom…");
 
     const auto publish = [values = std::move(values), clear = context.clear,
                           stage = context.stage](std::size_t index) {
@@ -498,17 +497,65 @@ namespace {
       }
     };
 
-    return ui::select({
+    auto customInput = ui::input({
+        .value = custom ? current : std::string{},
+        .placeholder = std::string("spring:1,900 or 0.1,0.9,0.2,1"),
+        .fontSize = Style::fontSizeBody * context.scale,
+        .controlHeight = Style::controlHeight * context.scale,
+        .horizontalPadding = Style::spaceSm * context.scale,
+        .clearButtonEnabled = true,
+        .invalid = false,
+        .width = 250.0F * context.scale,
+        .height = Style::controlHeight * context.scale,
+        .visible = custom,
+        .participatesInLayout = custom,
+        .onSubmit =
+            [stage = context.stage](const std::string& text) {
+              std::size_t begin = 0;
+              while (begin < text.size() && std::isspace(static_cast<unsigned char>(text[begin]))) {
+                ++begin;
+              }
+              std::size_t end = text.size();
+              while (end > begin && std::isspace(static_cast<unsigned char>(text[end - 1]))) {
+                --end;
+              }
+              if (end <= begin || stage == nullptr) {
+                return;
+              }
+              stage(nlohmann::json(text.substr(begin, end - begin)));
+            },
+        .submitOnFocusLoss = true,
+    });
+    Input* customInputPtr = customInput.get();
+
+    auto column = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * context.scale,
+        .width = 250.0F * context.scale,
+    });
+    column->addChild(ui::select({
         .options = std::move(labels),
-        .selectedIndex = selected,
+        .selectedIndex = custom ? customIndex : selected,
         .fontSize = Style::fontSizeBody * context.scale,
         .controlHeight = Style::controlHeight * context.scale,
         .glyphSize = Style::fontSizeBody * context.scale,
         .enabled = context.enabled,
-        .width = 230.0F * context.scale,
+        .width = 250.0F * context.scale,
         .height = Style::controlHeight * context.scale,
-        .onSelectionChanged = [publish](std::size_t index, std::string_view /*label*/) { publish(index); },
-    });
+        .onSelectionChanged =
+            [customIndex, customInputPtr, publish](std::size_t index, std::string_view /*label*/) {
+              if (index == customIndex) {
+                customInputPtr->setVisible(true);
+                customInputPtr->setParticipatesInLayout(true);
+                return;
+              }
+              customInputPtr->setVisible(false);
+              customInputPtr->setParticipatesInLayout(false);
+              publish(index);
+            },
+    }));
+    column->addChild(std::move(customInput));
+    return column;
   }
 
   bool parseNumberList(std::string_view text, std::vector<double>& values) {

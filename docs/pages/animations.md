@@ -10,8 +10,10 @@ configuration exposed by the installed schema.
   range, units, and effect.
 - `Curve` is chosen from a dropdown of built-in easing presets and springs
   (`easeout`, `snappy`, `linear`, `bounce`, `elastic`, `smooth`, `bouncy`,
-  `stiff`, and others). Existing custom curve or spring strings remain selectable
-  as a custom entry. Springs set their own duration and ignore `Duration`.
+  `stiff`, and others). Choosing **Custom…** reveals a text input for a custom
+  spring or Bézier value such as `spring:1,900` or `0.1,0.9,0.2,1`; existing
+  custom values are prefilled. Springs set their own duration and ignore
+  `Duration`.
 - Extra controls are event-specific: `Style` picks the built-in window or
   workspace transition; `Scale` sets the Popin/Minimize size; `Effect` selects a
   custom animation preset and replaces `Style`/`Scale`; `Dim` and `Blur` control
