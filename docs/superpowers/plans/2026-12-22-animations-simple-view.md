@@ -63,18 +63,18 @@
 **Interfaces:**
 - Consumes helpers from Task 1, existing `resolve`, `stageValue`, `clearNotice`, `m_store`, `schema_form::buildControl`.
 
-- [x] In `buildAnimationsPage`, after the existing error notice, branch to simple view when `!searching && !m_showOverriddenOnly && !m_showAdvanced`.
-- [x] Render **Motion feel** card:
+- [ ] In `buildAnimationsPage`, after the existing error notice, branch to simple view when `!searching && !m_showOverriddenOnly && !m_showAdvanced`.
+- [ ] Render **Motion feel** card:
   - master `animation.enabled` toggle
   - Motion feel dropdown with Balanced/Gentle/Snappy/Playful (+ Custom when unmatched)
   - selecting a preset writes/removes only `animation.curve` and `animation.duration_ms` via mapped `CurveOverride`
-- [x] Render **Everyday motion** card with rows: New windows, Closing windows, Workspaces (enabled + style + speed), Window move, Window resize, Overview (enabled + speed).
-- [x] Render **More motion** card with rows: Minimize, Focus fade, Border, Layers (enabled + speed), Dialogs, Dim unfocused (enabled + dim), Scratchpad (enabled + dim + blur), Drag physics (physics toggle).
-- [x] Speed dropdown maps Inherit/Slow/Normal/Fast/Custom using Task 1 helpers; writes/removes only event `.curve` and `.duration_ms`.
-- [x] Add footer button **Show all advanced animation settings** setting `m_showAdvanced = true`; in full view show **Simple controls** button when `m_showAdvanced && !searching && !m_showOverriddenOnly`.
-- [x] Hide empty pill row in simple branch and return page.
-- [x] Build, run tests, screenshot Animations default view.
-- [x] Commit `feat(animations): add simple motion controls`.
+- [ ] Render **Everyday motion** card with rows: New windows, Closing windows, Workspaces (enabled + style + speed), Window move, Window resize, Overview (enabled + speed).
+- [ ] Render **More motion** card with rows: Minimize, Focus fade, Border, Layers (enabled + speed), Dialogs, Dim unfocused (enabled + dim), Scratchpad (enabled + dim + blur), Drag physics (physics toggle).
+- [ ] Speed dropdown maps Inherit/Slow/Normal/Fast/Custom using Task 1 helpers; writes/removes only event `.curve` and `.duration_ms`.
+- [ ] Add footer button **Show all advanced animation settings** setting `m_showAdvanced = true`; in full view show **Simple controls** button when `m_showAdvanced && !searching && !m_showOverriddenOnly`.
+- [ ] Hide empty pill row in simple branch and return page.
+- [ ] Build, run tests, screenshot Animations default view.
+- [ ] Commit `feat(animations): add simple motion controls`.
 
 ### Task 3: Documentation and release
 

@@ -3,17 +3,52 @@
 `umbriel-settings --page animations` manages every `animation.*` option from
 Umbriel's schema: global duration/curve, border, dialogs, dim unfocused,
 layers, overview, scratchpad, window open/close/minimize/move/opacity/resize,
-window drag physics, and workspace transitions, plus curve/effect/spring
-configuration exposed by the installed schema.
+window drag physics, and workspace transitions.
 
-- Each event card has a short introduction, and every option row explains its
+## Simple view
+
+By default the page shows three cards:
+
+- **Motion feel** — master **Animations** toggle (`animation.enabled`) and a
+  **Motion feel** preset for top-level defaults:
+  - **Balanced** clears `animation.curve` and `animation.duration_ms` to use
+    Umbriel's defaults.
+  - **Gentle** sets `easeout` with 320 ms.
+  - **Snappy** sets `snappy` with 150 ms.
+  - **Playful** sets the `bouncy` spring and clears `animation.duration_ms`.
+  - **Custom** appears when the current values match no preset; edit raw values
+    under Advanced.
+- **Everyday motion** — New windows, Closing windows, and Workspaces have
+  On/Off, Style, and Speed controls; Window move, Window resize, and Overview
+  have On/Off and Speed.
+- **More motion** — Minimize, Focus fade, Border, and Layers have On/Off and
+  Speed; Dialogs and Dim unfocused have On/Off and Dim; Scratchpad has On/Off,
+  Dim, and Blur; Drag physics has its physics toggle.
+
+Each event **Speed** choice writes only that event's `.curve` and
+`.duration_ms` keys:
+
+- **Inherit** clears both managed keys so the event follows Motion feel or its
+  built-in default.
+- **Slow** uses `easeout` with 350 ms.
+- **Normal** uses `easeout` with 250 ms.
+- **Fast** uses `snappy` with 150 ms.
+- **Custom** appears when existing curve/duration values match no speed preset.
+
+## Advanced view
+
+**Show all advanced animation settings** at the bottom (or the filter row's
+**Advanced** toggle) opens the full schema cards with every field, including
+raw curves, scales, custom effects, and drag tuning. **Simple controls** returns
+to the simple view. Search and the **Overridden** filter always use the full
+schema view.
+
+- Every event card has a short introduction, and every option row explains its
   range, units, and effect.
-- `Curve` is chosen from a dropdown of built-in easing presets and springs
-  (`easeout`, `snappy`, `linear`, `bounce`, `elastic`, `smooth`, `bouncy`,
-  `stiff`, and others). Choosing **Custom…** reveals a text input for a custom
-  spring or Bézier value such as `spring:1,900` or `0.1,0.9,0.2,1`; existing
-  custom values are prefilled. Springs set their own duration and ignore
-  `Duration`.
+- `Curve` is chosen from a dropdown of built-in easing presets and springs.
+  Choosing **Custom…** reveals a text input for a custom spring or Bézier value
+  such as `spring:1,900` or `0.1,0.9,0.2,1`; existing custom values are
+  prefilled. Springs set their own duration and ignore `Duration`.
 - Extra controls are event-specific: `Style` picks the built-in window or
   workspace transition; `Scale` sets the Popin/Minimize size; `Effect` selects a
   custom animation preset and replaces `Style`/`Scale`; `Dim` and `Blur` control
