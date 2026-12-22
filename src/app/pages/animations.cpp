@@ -2,6 +2,54 @@
 
 using namespace settings_ui;
 
+namespace {
+
+  std::string_view animationGroupHelp(std::string_view id) {
+    static const std::unordered_map<std::string, std::string_view> kHelp{
+        {"global",
+         "Defaults for every event. Event cards override these when set; a spring curve sets its own length, so "
+         "Duration is ignored with springs."},
+        {"border", "Fades the focused window border color when focus changes."},
+        {"dialogs",
+         "Darkens a parent window while a modal dialog is attached. Dim stays active even when animations are off."},
+        {"dim_unfocused",
+         "Darkens unfocused windows without making them transparent. Dim stays active even when animations are off."},
+        {"layers",
+         "Animates layer-shell surfaces such as bars, panels, menus, and notifications when they appear or disappear."},
+        {"overview",
+         "Opening and closing the overview. Filmstrip curve controls workspace preview movement with wheel, "
+         "keyboard, or touchpad."},
+        {"scratchpad",
+         "Shows and hides scratchpads and controls the dim/blur backdrop. Dim and blur stay active when animations "
+         "are off."},
+        {"windows_in",
+         "New windows opening. Style picks built-in motion; Scale is the starting size for Popin; Effect replaces "
+         "Style and Scale with a custom preset."},
+        {"windows_out",
+         "Closing windows. Style picks built-in motion; Scale is the ending size for Popin; Effect replaces Style "
+         "and Scale with a custom preset."},
+        {"windows_minimize",
+         "Floating windows shrinking toward the bottom center when minimized, then reversing on restore. Scale 1.0 "
+         "fades without shrinking."},
+        {"windows_move",
+         "Window position changes during moves, reflow, maximize, and restore. Resize is animated separately."},
+        {"windows_opacity",
+         "Fades window and title-bar opacity and blur when focus changes and window rules change opacity."},
+        {"windows_resize",
+         "Window size changes during layout updates. Apps redraw at their own pace; disable to resize instantly."},
+        {"windows_drag",
+         "Optional spring physics while dragging: the window bends and trails the pointer, then settles. Requires "
+         "the animation master switch."},
+        {"workspaces",
+         "Workspace switching. Slide is built in; Reveal needs a custom animation Effect preset such as "
+         "workspace_wipe."},
+    };
+    const auto found = kHelp.find(std::string(id));
+    return found == kHelp.end() ? std::string_view{} : found->second;
+  }
+
+} // namespace
+
 std::unique_ptr<Node> SettingsWindow::buildAnimationsPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
@@ -157,6 +205,26 @@ std::unique_ptr<Node> SettingsWindow::buildAnimationsPage(Renderer& renderer, fl
     page->addChild(std::move(notice));
   }
 
+  if (!searching) {
+    Flex* basics = addSection(*page, "How animations work", scale);
+    const auto addLine = [&](std::string_view text) {
+      basics->addChild(makeLabel(
+          text, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    };
+    addLine("Each card controls one event. Enabled turns it on or off, Duration sets length in milliseconds, "
+            "and Curve shapes the motion. Unset rows inherit the defaults from General. A spring curve sets its "
+            "own length, so Duration is ignored with springs.");
+    addLine("Curve accepts a built-in name (easeout, snappy, bouncy, elastic), a cubic Bezier like "
+            "\"0.1,0.9,0.2,1\", or a spring like \"spring:1,900\". Lower damping bounces more; higher stiffness "
+            "settles faster.");
+    addLine("Style picks the built-in transition for windows and workspaces. Scale sets the Popin/Minimize size. "
+            "Effect chooses a custom animation preset and replaces Style/Scale. Dim and Blur control shades and "
+            "blur behind dialogs, unfocused windows, and scratchpads.");
+    addLine("Example: make windows open faster -> Windows in -> set Curve to spring:1,1400, or set Curve to "
+            "easeout and lower Duration to 150 ms.");
+  }
+
   std::size_t visibleRows = 0;
   for (const Group& group : groups) {
     Flex* body = nullptr;
@@ -166,6 +234,14 @@ std::unique_ptr<Node> SettingsWindow::buildAnimationsPage(Renderer& renderer, fl
       }
       if (body == nullptr) {
         body = addPageSection(*page, pillRow, group.title, group.id, expanded, scale, !searching);
+        if (!searching) {
+          const std::string_view intro = animationGroupHelp(group.id);
+          if (!intro.empty()) {
+            body->addChild(makeLabel(
+                intro, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+            ));
+          }
+        }
       }
       const schema_meta::FieldMeta meta = schema_meta::fieldMeta(option->path);
       const schema_values::Resolution resolution = resolve(*option);

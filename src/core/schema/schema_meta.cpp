@@ -548,26 +548,32 @@ namespace {
 
     if (p.starts_with("animation.")) {
       if (p == "animation.beziers") {
-        return "Named cubic Bezier curve presets.";
+        return "Named cubic Bezier curve presets; reference a name in any Curve field.";
       }
       if (p.starts_with("animation.beziers.")) {
-        return "Cubic Bezier curve preset using four values.";
+        return "Named cubic Bezier preset using four values: x1,y1,x2,y2. Reference its name in any Curve field.";
       }
       if (p == "animation.springs") {
-        return "Named spring physics presets.";
+        return "Named spring presets; reference a name in any Curve field.";
       }
       if (p.starts_with("animation.springs.")) {
-        return leaf == "damping" ? "Spring damping preset." : "Spring stiffness preset.";
+        if (leaf == "damping") {
+          return "Spring damping: below 1 overshoots, 1 settles without overshoot, above 1 is slower.";
+        }
+        if (leaf == "stiffness") {
+          return "Spring stiffness: higher values settle faster.";
+        }
+        return "Named spring preset; reference its name in any Curve field.";
       }
       if (p.starts_with("animation.windows_drag.")) {
         static const std::unordered_map<std::string, std::string> kDrag{
-            {"physics", "Enable spring physics while dragging windows."},
-            {"stiffness", "Spring stiffness while dragging windows."},
-            {"damping", "Spring damping while dragging windows."},
-            {"coupling", "How strongly dragged windows follow the pointer."},
-            {"pointer_response", "How quickly dragged windows follow pointer movement."},
-            {"max_displacement_px", "Maximum lag in pixels while dragging a window."},
-            {"settle_after_pause_s", "Pause in seconds before a dragged window settles."},
+            {"physics", "Enable spring physics while dragging windows: the window bends, trails the pointer, then settles."},
+            {"stiffness", "How strongly the dragged window returns to its normal shape (higher is stiffer)."},
+            {"damping", "How quickly drag wobble dies down (lower is springier)."},
+            {"coupling", "Rigidity between neighboring points of the dragged window (lower is more jelly-like)."},
+            {"pointer_response", "How far pointer movement deforms the dragged window (0 keeps it rigid)."},
+            {"max_displacement_px", "Maximum drag deformation in logical pixels."},
+            {"settle_after_pause_s", "How long the dragged window must hold still before it snaps back to rest."},
         };
         if (const auto found = kDrag.find(leaf); found != kDrag.end()) {
           return found->second;
@@ -578,45 +584,95 @@ namespace {
           ? "global"
           : p.substr(std::string("animation.").size(), restDot - std::string("animation.").size());
       static const std::unordered_map<std::string, std::string> kGroups{
-          {"global", "animations"}, {"border", "window border animation"}, {"dialogs", "dialog animation"},
-          {"dim_unfocused", "unfocused window dimming"}, {"layers", "layer animation"},
-          {"overview", "overview animation"}, {"scratchpad", "scratchpad animation"},
-          {"windows_in", "window open animation"}, {"windows_out", "window close animation"},
-          {"windows_minimize", "window minimize animation"}, {"windows_move", "window move animation"},
-          {"windows_opacity", "window opacity animation"}, {"windows_resize", "window resize animation"},
-          {"workspaces", "workspace animation"},
+          {"global", "animations"}, {"border", "window border animation"},
+          {"dialogs", "modal dialog shade animation"}, {"dim_unfocused", "unfocused window dimming"},
+          {"layers", "layer-shell surface animation"}, {"overview", "overview animation"},
+          {"scratchpad", "scratchpad animation"}, {"windows_in", "window open animation"},
+          {"windows_out", "window close animation"}, {"windows_minimize", "window minimize animation"},
+          {"windows_move", "window move animation"}, {"windows_opacity", "window focus opacity animation"},
+          {"windows_resize", "window resize animation"}, {"workspaces", "workspace switch animation"},
       };
       const auto groupFound = kGroups.find(group);
       const std::string subject = groupFound == kGroups.end() ? "animation" : groupFound->second;
       if (leaf == "enabled") {
-        return "Enable or disable the " + subject + ".";
+        return group == "global" ? "Master switch for all animations." : "Enable or disable the " + subject + ".";
       }
       if (leaf == "duration_ms") {
-        return "Duration of the " + subject + " in milliseconds.";
+        if (group == "global") {
+          return "Default duration in milliseconds for non-spring curves; each event can override it.";
+        }
+        return "Duration of the " + subject + " in milliseconds; ignored when Curve is a spring.";
       }
       if (leaf == "curve") {
-        return "Animation curve for the " + subject + ".";
+        if (group == "global") {
+          return "Default easing curve for events without their own. Built-in name, cubic Bezier \"x1,y1,x2,y2\", "
+                 "or spring:<damping>,<stiffness>.";
+        }
+        return "Easing curve for the " + subject + ". Built-in name, cubic Bezier, or spring:<damping>,<stiffness>; "
+               "springs ignore Duration.";
       }
       if (leaf == "workspace_curve") {
-        return "Curve used when workspace previews change in the overview.";
+        return "Curve for overview filmstrip movement between workspaces with the wheel, keyboard, or touchpad. "
+               "Springs carry gesture release velocity.";
       }
       if (leaf == "effect") {
-        return "Optional effect preset for the " + subject + ".";
-      }
-      if (leaf == "scale") {
-        return "Scale factor used by the " + subject + ".";
+        if (group == "workspaces") {
+          return "Custom animation effect preset used with Reveal style (for example workspace_wipe). "
+                 "Leave empty for built-in Slide.";
+        }
+        if (group == "windows_in" || group == "windows_out") {
+          return "Optional custom animation effect preset. When set, it replaces Style and Scale for the " + subject + ".";
+        }
+        return "Optional custom animation effect preset for the " + subject + ". Leave empty for the built-in transition.";
       }
       if (leaf == "style") {
+        if (group == "windows_in") {
+          return "Built-in opening style: Popin (fade and grow from Scale), Zoom (fade and grow from 50%), Slide, "
+                 "Fade, or None. Ignored when Effect is set.";
+        }
+        if (group == "windows_out") {
+          return "Built-in closing style: Fade, Slide, Popin (fade and shrink to Scale), or Zoom (fade and shrink "
+                 "to 50%). Ignored when Effect is set.";
+        }
+        if (group == "workspaces") {
+          return "Workspace transition: Slide moves between workspaces; Reveal combines both workspaces with an "
+                 "Effect shader preset.";
+        }
         return "Visual style of the " + subject + ".";
       }
+      if (leaf == "scale") {
+        if (group == "windows_in") {
+          return "Starting scale for Popin opening animation (1.0 = no shrink). Ignored for other styles and Effect.";
+        }
+        if (group == "windows_out") {
+          return "Ending scale for Popin closing animation (1.0 = fade only). Ignored for other styles and Effect.";
+        }
+        if (group == "windows_minimize") {
+          return "Scale the window shrinks to while minimizing (1.0 = fade only).";
+        }
+        return "Scale factor used by the " + subject + ".";
+      }
       if (leaf == "dim") {
+        if (group == "dialogs") {
+          return "Opacity of the dark shade over a parent window while a modal dialog is attached (0 = none, 1 = black).";
+        }
+        if (group == "dim_unfocused") {
+          return "Opacity of the dark shade over unfocused windows (0 = off). Borders and dialogs stay undimmed.";
+        }
+        if (group == "scratchpad") {
+          return "Opacity of the dark layer over the desktop behind a visible scratchpad (0 = none, 1 = black).";
+        }
         return "Dim amount used by the " + subject + ".";
       }
       if (leaf == "blur") {
+        if (group == "scratchpad") {
+          return "Blur the desktop behind a visible scratchpad. Needs appearance.blur enabled; stays active when "
+                 "animations are off.";
+        }
         return "Blur the background behind the " + subject + ".";
       }
       if (leaf == "blur_strength") {
-        return "Blur strength behind the " + subject + ".";
+        return "Blur strength behind a scratchpad: 0 = none, 1 = full appearance.blur strength.";
       }
       return "Controls the " + subject + ".";
     }
@@ -1147,6 +1203,20 @@ namespace schema_meta {
     } else if (label.ends_with(" Px") && leaf.ends_with("_px")) {
       label.erase(label.size() - 3);
       unit = "px";
+    } else if (label.ends_with(" S") && leaf.ends_with("_s")) {
+      label.erase(label.size() - 2);
+      unit = "s";
+    }
+    if (path == "animation.windows_in.style") {
+      label = "Opening style";
+    } else if (path == "animation.windows_out.style") {
+      label = "Closing style";
+    } else if (path == "animation.workspaces.style") {
+      label = "Transition style";
+    } else if (path == "animation.overview.workspace_curve") {
+      label = "Filmstrip curve";
+    } else if (path == "animation.windows_drag.physics") {
+      label = "Enable drag physics";
     }
     std::string description = autoDescription(path, label);
     return {

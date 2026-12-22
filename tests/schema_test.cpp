@@ -1028,8 +1028,25 @@ namespace {
     expect(!fallback.description.empty(), "auto description");
     expect(
         schema_meta::fieldMeta("animation.windows_in.duration_ms").description
-            == "Duration of the window open animation in milliseconds.",
+            == "Duration of the window open animation in milliseconds; ignored when Curve is a spring.",
         "generated animation description"
+    );
+    expect(
+        schema_meta::fieldMeta("animation.windows_in.style").label == "Opening style",
+        "opening style label"
+    );
+    expect(
+        schema_meta::fieldMeta("animation.windows_in.style").description.find("Popin") != std::string::npos,
+        "opening style description"
+    );
+    expect(
+        schema_meta::fieldMeta("animation.scratchpad.blur").description.find("animations are off")
+            != std::string::npos,
+        "scratchpad blur description"
+    );
+    expect(
+        schema_meta::fieldMeta("animation.windows_drag.settle_after_pause_s").unit == "s",
+        "settle after pause unit"
     );
     expect(
         schema_meta::fieldMeta("colors.tab_bar.background").description
