@@ -326,6 +326,7 @@ namespace {
         umbriel::humanizeKeybindAction("spawn custom-tool --flag") == "Run custom-tool --flag",
         "unknown spawn command falls back clearly"
     );
+    expect(umbriel::humanizeKeybindAction("spawn steam") == "Open Steam", "Steam command is humanized");
 
     const std::vector<std::string> options =
         umbriel::humanizeKeybindOptions("allow_when_locked = true  ·  repeat = false");

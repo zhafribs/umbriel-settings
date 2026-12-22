@@ -6,6 +6,8 @@ effective keybindings reported by `umbriel config dump`.
 - Keybinds are grouped into **Applications**, **Noctalia**, **Windows**,
   **Columns & tabs**, **Workspaces**, **Tools & screenshots**, and
   **System & hardware** (plus **Other** for unrecognised actions).
+- Categories are collapsible cards; the first category opens by default. The
+  category pill row at the top expands, collapses, and scrolls to its card.
 - Each category is sorted by keybind stroke: modifier count first, then
   modifier order (`Mod`, `Ctrl`, `Alt`, `Shift`), then the key naturally.
 - Chords render as keycap tokens, and common Umbriel, Noctalia, and spawn

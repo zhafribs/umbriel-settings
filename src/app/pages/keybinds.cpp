@@ -85,6 +85,8 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
     umbriel::KeybindCategory category = umbriel::KeybindCategory::Other;
   };
 
+  const std::string query = m_searchQuery;
+  const bool searching = !query.empty();
   const auto& categories = umbriel::keybindCategories();
   std::vector<EntryView> entries;
   entries.reserve(m_state.keybinds.size());
@@ -174,6 +176,16 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
     return page;
   }
 
+  Flex* pillRow = searching ? nullptr : addPillRow(header, scale);
+  std::string firstCategory;
+  for (std::size_t index = 0; index < categories.size(); ++index) {
+    if (!grouped[index].empty()) {
+      firstCategory = std::string(categories[index].title);
+      break;
+    }
+  }
+  std::unordered_set<std::string>& expanded = expandedSections(Page::Keybinds, firstCategory);
+
   const auto makeChord = [&](std::string_view chord) {
     auto row = ui::row({
         .align = FlexAlign::Center,
@@ -208,27 +220,11 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
     return row;
   };
 
-  for (std::size_t index = 0; index < categories.size(); ++index) {
-    const std::vector<const EntryView*>& group = grouped[index];
-    if (group.empty()) {
-      continue;
-    }
-    const umbriel::KeybindCategoryInfo& info = categories[index];
-    auto card = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceXs * scale,
-        .fillWidth = true,
-        .configure =
-            [scale](Flex& flex) {
-              flex.setCardStyle(scale, 0.4F);
-              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
-            },
-    });
+  const auto makeCategoryHeader = [&](const umbriel::KeybindCategoryInfo& info, std::size_t count) {
     auto cardHeader = ui::row({
         .align = FlexAlign::Center,
         .wrap = true,
         .gap = Style::spaceSm * scale,
-        .paddingV = Style::spaceXs * scale,
         .fillWidth = true,
     });
     cardHeader->addChild(ui::glyph({
@@ -240,12 +236,14 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
         info.title, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
     ));
     cardHeader->addChild(makeBadge(
-        std::format("{} shortcut{}", group.size(), group.size() == 1 ? "" : "s"),
+        std::format("{} shortcut{}", count, count == 1 ? "" : "s"),
         colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.55F),
         colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
     ));
-    card->addChild(std::move(cardHeader));
+    return cardHeader;
+  };
 
+  const auto addCategoryRows = [&](Flex& body, const std::vector<const EntryView*>& group) {
     for (const EntryView* entry : group) {
       auto row = ui::row({
           .align = FlexAlign::Center,
@@ -277,10 +275,28 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
         }));
       }
       row->addChild(std::move(copy));
-      card->addChild(std::move(row));
+      body.addChild(std::move(row));
     }
-    page->addChild(std::move(card));
+  };
+
+  for (std::size_t index = 0; index < categories.size(); ++index) {
+    const std::vector<const EntryView*>& group = grouped[index];
+    if (group.empty()) {
+      continue;
+    }
+    const umbriel::KeybindCategoryInfo& info = categories[index];
+    auto headerRow = makeCategoryHeader(info, group.size());
+    Flex* body = nullptr;
+    if (searching) {
+      body = addSectionWithHeader(*page, std::move(headerRow), scale);
+    } else {
+      body = addCollapsibleSectionWithHeader(
+          *page, pillRow, std::move(headerRow), info.title, info.title, expanded, scale
+      );
+    }
+    addCategoryRows(*body, group);
   }
+  hideEmptyPillRow(pillRow);
 
   return page;
 }

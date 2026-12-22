@@ -538,7 +538,9 @@ namespace settings_ui {
     parent.addChild(std::move(row));
   }
 
-  inline Flex* addSection(Flex& parent, std::string_view title, float scale, Node** cardOut = nullptr) {
+  inline Flex* addSectionWithHeader(
+      Flex& parent, std::unique_ptr<Node> header, float scale, Node** cardOut = nullptr
+  ) {
     auto card = ui::column({
         .align = FlexAlign::Stretch,
         .gap = Style::spaceSm * scale,
@@ -548,13 +550,21 @@ namespace settings_ui {
               flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
             },
     });
-    card->addChild(makeLabel(title, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold));
+    card->addChild(std::move(header));
     Flex* body = card.get();
     if (cardOut != nullptr) {
       *cardOut = card.get();
     }
     parent.addChild(std::move(card));
     return body;
+  }
+
+  inline Flex* addSection(Flex& parent, std::string_view title, float scale, Node** cardOut = nullptr) {
+    return addSectionWithHeader(
+        parent,
+        makeLabel(title, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold),
+        scale, cardOut
+    );
   }
 
   inline Flex* addPillRow(Flex& parent, float scale) {
@@ -577,9 +587,9 @@ namespace settings_ui {
     row->setParticipatesInLayout(false);
   }
 
-  inline Flex* addCollapsibleSection(
-      Flex& parent, Flex* pillRow, std::string_view title, std::string_view key,
-      std::unordered_set<std::string>& expandedSet, float scale
+  inline Flex* addCollapsibleSectionWithHeader(
+      Flex& parent, Flex* pillRow, std::unique_ptr<Node> header, std::string_view pillTitle,
+      std::string_view key, std::unordered_set<std::string>& expandedSet, float scale
   ) {
     const std::string sectionKey(key);
     auto* expandedSetPtr = &expandedSet;
@@ -605,9 +615,7 @@ namespace settings_ui {
     auto collapsible = std::make_unique<Collapsible>();
     collapsible->setScale(scale);
     collapsible->setHeaderPadding(Style::spaceXs, 0.0F);
-    collapsible->setHeader(makeLabel(
-        title, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
-    ));
+    collapsible->setHeader(std::move(header));
     collapsible->setBody(std::move(body));
     collapsible->setExpandedImmediate(expandedSetPtr->contains(sectionKey));
 
@@ -615,7 +623,7 @@ namespace settings_ui {
     if (pillRow != nullptr) {
       pillRow->addChild(ui::button({
           .out = &pill,
-          .text = std::string(title),
+          .text = std::string(pillTitle),
           .fontSize = Style::fontSizeCaption * scale,
           .variant = expandedSetPtr->contains(sectionKey) ? ButtonVariant::Primary
                                                          : ButtonVariant::Default,
@@ -659,6 +667,17 @@ namespace settings_ui {
     card->addChild(std::move(collapsible));
     parent.addChild(std::move(card));
     return bodyRaw;
+  }
+
+  inline Flex* addCollapsibleSection(
+      Flex& parent, Flex* pillRow, std::string_view title, std::string_view key,
+      std::unordered_set<std::string>& expandedSet, float scale
+  ) {
+    return addCollapsibleSectionWithHeader(
+        parent, pillRow,
+        makeLabel(title, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold),
+        title, key, expandedSet, scale
+    );
   }
 
   inline Flex* addPageSection(

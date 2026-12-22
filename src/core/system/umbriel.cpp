@@ -394,6 +394,7 @@ namespace umbriel {
       static const std::unordered_map<std::string_view, std::string_view> kCommands{
           {"firefox", "Open Firefox"},
           {"discord", "Open Discord"},
+          {"steam", "Open Steam"},
           {"kitty", "Open Kitty"},
           {"kitty -e btop", "Open btop"},
           {"luciole", "Open Luciole"},
