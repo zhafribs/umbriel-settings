@@ -1,5 +1,6 @@
 #include "core/system/command.h"
 #include "core/storage/apply.h"
+#include "core/schema/animation_presets.h"
 #include "core/schema/schema.h"
 #include "core/schema/schema_meta.h"
 #include "core/schema/schema_values.h"
@@ -1386,6 +1387,73 @@ namespace {
     expect(advancedTabId("new_section") == "other", "unknown sections stay in other");
   }
 
+  void testAnimationPresets() {
+    using namespace animation_presets;
+
+    expect(motionFeelFor(std::nullopt, std::nullopt) == MotionFeel::Balanced, "empty motion feel is balanced");
+    expect(
+        motionFeelFor(std::nullopt, 250, false) == MotionFeel::Balanced,
+        "unmanaged duration does not make motion feel custom"
+    );
+    expect(
+        motionFeelFor(std::nullopt, 250, true) == MotionFeel::Custom,
+        "managed duration alone makes motion feel custom"
+    );
+    expect(
+        motionFeelFor("easeout", 320) == MotionFeel::Gentle
+            && motionFeelValues(MotionFeel::Gentle).curve == std::optional<std::string>("easeout")
+            && motionFeelValues(MotionFeel::Gentle).durationMs == std::optional<int>(320),
+        "gentle preset round-trips"
+    );
+    expect(
+        motionFeelFor("snappy", 150) == MotionFeel::Snappy
+            && motionFeelValues(MotionFeel::Snappy).durationMs == std::optional<int>(150),
+        "snappy preset round-trips"
+    );
+    expect(
+        motionFeelFor("bouncy", std::nullopt) == MotionFeel::Playful
+            && !motionFeelValues(MotionFeel::Playful).durationMs.has_value(),
+        "playful spring clears duration"
+    );
+    expect(
+        !motionFeelValues(MotionFeel::Balanced).curve.has_value()
+            && !motionFeelValues(MotionFeel::Balanced).durationMs.has_value(),
+        "balanced preset clears both overrides"
+    );
+    expect(motionFeelFor("custom", 200) == MotionFeel::Custom, "unknown motion feel is custom");
+
+    expect(speedFor(std::nullopt, std::nullopt) == Speed::Inherit, "empty event speed is inherit");
+    expect(
+        speedFor(std::nullopt, 250, false) == Speed::Inherit,
+        "unmanaged duration does not make event speed custom"
+    );
+    expect(
+        speedFor(std::nullopt, 250, true) == Speed::Custom,
+        "managed duration alone makes event speed custom"
+    );
+    expect(
+        speedFor("easeout", 350) == Speed::Slow
+            && speedValues(Speed::Slow).curve == std::optional<std::string>("easeout")
+            && speedValues(Speed::Slow).durationMs == std::optional<int>(350),
+        "slow speed round-trips"
+    );
+    expect(
+        speedFor("easeout", 250) == Speed::Normal
+            && speedValues(Speed::Normal).durationMs == std::optional<int>(250),
+        "normal speed round-trips"
+    );
+    expect(
+        speedFor("snappy", 150) == Speed::Fast
+            && speedValues(Speed::Fast).curve == std::optional<std::string>("snappy"),
+        "fast speed round-trips"
+    );
+    expect(
+        !speedValues(Speed::Inherit).curve.has_value() && !speedValues(Speed::Inherit).durationMs.has_value(),
+        "inherit speed clears both overrides"
+    );
+    expect(speedFor("easein", 250) == Speed::Custom, "unknown event speed is custom");
+  }
+
   void testLiveSchema() {
     if (!command::exists("umbriel")) {
       std::cout << "SKIP: live schema check (umbriel is not on PATH)\n";
@@ -1567,6 +1635,7 @@ int main() {
   testAdvancedMeta();
   testAdvancedCounts();
   testAdvancedTabIds();
+  testAnimationPresets();
   testLiveSchema();
 
   std::filesystem::remove_all(root);
