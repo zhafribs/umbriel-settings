@@ -4,11 +4,13 @@
 #include "core/schema/schema_values.h"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <format>
 #include <regex>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -182,14 +184,19 @@ namespace {
   schema_meta::FieldMeta curatedMeta(std::string_view path) {
     static const std::unordered_map<std::string, schema_meta::FieldMeta> kMeta{
         {"match.app_id",
-         {.label = "Application ID", .unit = "", .description = "ECMAScript regex matched against app_id."}},
-        {"match.title", {.label = "Title", .unit = "", .description = "ECMAScript regex matched against the title."}},
+         {.label = "Application ID", .unit = "",
+          .description = "Matches any part of the app ID. Wrap in ^...$ for an exact match; separate several with ;."}},
+        {"match.title",
+         {.label = "Title", .unit = "",
+          .description = "Matches any part of the window title. Wrap in ^...$ for an exact match; separate several with ;."}},
         {"match.xdg_tag",
-         {.label = "XDG tag", .unit = "", .description = "ECMAScript regex matched against the XDG tag."}},
+         {.label = "XDG tag", .unit = "",
+          .description = "Matches the window's XDG tag. Wrap in ^...$ for an exact match; separate several with ;."}},
         {"match.content_type",
          {.label = "Content type", .unit = "", .description = "Match windows by declared content type."}},
         {"match.output",
-         {.label = "Output", .unit = "", .description = "ECMAScript regex matched against the output name."}},
+         {.label = "Output", .unit = "",
+          .description = "Matches the output name. Wrap in ^...$ for an exact match; separate several with ;."}},
         {"match.layout", {.label = "Layout", .unit = "", .description = "Match windows using these layouts."}},
         {"match.is_dialog",
          {.label = "Dialog", .unit = "", .description = "Match windows that are dialogs."}},
@@ -692,6 +699,332 @@ namespace window_rules {
       parts.insert(parts.begin(), "Matches all windows");
     }
     return joinStrings(parts, " · ");
+  }
+
+  namespace {
+
+    std::string cleanPattern(std::string value) {
+      if (value.size() >= 2 && value.front() == '^' && value.back() == '$') {
+        value = value.substr(1, value.size() - 2);
+      } else if (!value.empty() && value.front() == '^') {
+        value.erase(0, 1);
+      }
+      const std::pair<std::string_view, std::string_view> replacements[] = {
+          {"\\.", "."},
+          {"[.]", "."},
+          {"\\-", "-"},
+          {"\\s", " "},
+      };
+      for (const auto& [from, to] : replacements) {
+        std::size_t position = 0;
+        while ((position = value.find(from, position)) != std::string::npos) {
+          value.replace(position, from.size(), to);
+          position += to.size();
+        }
+      }
+      return value;
+    }
+
+    std::string displayPattern(const nlohmann::json& value) {
+      if (value.is_string()) {
+        return cleanPattern(value.get<std::string>());
+      }
+      if (value.is_array()) {
+        std::vector<std::string> parts;
+        for (const nlohmann::json& item : value) {
+          if (item.is_string()) {
+            parts.push_back(cleanPattern(item.get<std::string>()));
+          }
+        }
+        return joinStrings(parts, " or ");
+      }
+      return patternText(value);
+    }
+
+    std::string knownAppName(std::string_view appId) {
+      const std::string lower = [&appId]() {
+        std::string result(appId);
+        std::ranges::transform(result, result.begin(), [](unsigned char c) {
+          return static_cast<char>(std::tolower(c));
+        });
+        return result;
+      }();
+      static const std::pair<std::string_view, std::string_view> kNames[] = {
+          {"firefox", "Firefox"},
+          {"steam_app_", "Steam game"},
+          {"steam", "Steam"},
+          {"discord", "Discord"},
+          {"kitty", "Kitty"},
+          {"luciole", "Luciole"},
+          {"bijiben", "Notes"},
+          {"gnome-calculator", "Calculator"},
+          {"org.gnome.calculator", "Calculator"},
+          {"gnome-text-editor", "Text Editor"},
+          {"dev.noctalia.umbrielsettings", "Umbriel Settings"},
+          {"dev.noctalia.noctalia", "Noctalia"},
+          {"xdg-desktop-portal-gtk", "Portal dialogs"},
+          {"gamescope", "Gamescope"},
+          {"wine", "Wine"},
+          {"wine64", "Wine"},
+          {"heroic", "Heroic"},
+          {"com.heroicgameslauncher.hgl", "Heroic"},
+          {"net.lutris.", "Lutris"},
+          {".exe", "Wine / Proton windows"},
+      };
+      for (const auto& [needle, name] : kNames) {
+        if (lower.find(needle) != std::string::npos) {
+          return std::string(name);
+        }
+      }
+      if (const std::size_t dot = appId.rfind('.'); dot != std::string_view::npos && dot + 1 < appId.size()) {
+        return std::string(appId.substr(dot + 1));
+      }
+      return std::string(appId);
+    }
+
+  } // namespace
+
+  std::string ruleTitle(const nlohmann::json& rule) {
+    const nlohmann::json* match = field(rule, "match");
+    const nlohmann::json* appId = match != nullptr && match->is_object() ? field(*match, "app_id") : nullptr;
+    const nlohmann::json* title = match != nullptr && match->is_object() ? field(*match, "title") : nullptr;
+    std::string name;
+    if (appId != nullptr) {
+      const std::string display = displayPattern(*appId);
+      if (!display.empty()) {
+        name = knownAppName(display);
+      }
+    }
+    if (title != nullptr && title->is_string()) {
+      const std::string display = displayPattern(*title);
+      std::string lower = display;
+      std::ranges::transform(lower, lower.begin(), [](unsigned char c) {
+        return static_cast<char>(std::tolower(c));
+      });
+      std::string fragment;
+      if (lower.find("picture") != std::string::npos || lower.find("icture") != std::string::npos) {
+        fragment = "Picture-in-Picture";
+      } else if (lower.find("notificationtoasts") != std::string::npos) {
+        fragment = "Notifications";
+      } else if (lower.find("launching") != std::string::npos) {
+        fragment = "Launching dialog";
+      } else if (lower.find("friends list") != std::string::npos) {
+        fragment = "Friends List";
+      } else if (display.size() <= 32 && display.find_first_of("[]()|*+?{\\") == std::string::npos) {
+        fragment = display;
+      }
+      if (!fragment.empty()) {
+        name = name.empty() ? std::move(fragment) : name + " — " + fragment;
+      }
+    }
+    if (!name.empty()) {
+      return name;
+    }
+    const std::vector<std::string> matchChips = ruleMatchChips(rule);
+    if (!matchChips.empty() && matchChips.front() != "Every window") {
+      return matchChips.front();
+    }
+    return hasSelectors(rule) ? std::string("Window rule") : std::string("Every window");
+  }
+
+  std::vector<std::string> ruleMatchChips(const nlohmann::json& rule) {
+    std::vector<std::string> chips;
+    const nlohmann::json* match = field(rule, "match");
+    if (match != nullptr && match->is_object()) {
+      for (const std::string_view key : {"app_id", "title", "xdg_tag", "output"}) {
+        if (const nlohmann::json* value = field(*match, key); value != nullptr) {
+          const std::string text = displayPattern(*value);
+          if (!text.empty()) {
+            std::string label = std::string(key);
+            if (key == "app_id") {
+              label = "App";
+            } else if (key == "xdg_tag") {
+              label = "XDG tag";
+            } else {
+              label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+            }
+            chips.push_back(label + ": " + text);
+          }
+        }
+      }
+      if (const nlohmann::json* content = field(*match, "content_type");
+          content != nullptr && content->is_string() && !content->get<std::string>().empty()
+          && content->get<std::string>() != "none") {
+        chips.push_back("Content: " + content->get<std::string>());
+      }
+      if (const nlohmann::json* workspace = field(*match, "workspace");
+          workspace != nullptr && (workspace->is_string() || workspace->is_number_integer())) {
+        chips.push_back("Workspace: " + (workspace->is_string() ? workspace->get<std::string>() : workspace->dump()));
+      }
+      if (const nlohmann::json* layout = field(*match, "layout"); layout != nullptr) {
+        chips.push_back("Layout: " + patternText(*layout));
+      }
+      static const std::pair<std::string_view, std::pair<std::string_view, std::string_view>> kBoolMatches[] = {
+          {"is_dialog", {"Dialog", "Not a dialog"}},
+          {"is_focused", {"Focused", "Unfocused"}},
+          {"is_floating", {"Floating", "Tiled"}},
+          {"is_fullscreen", {"Fullscreen", "Not fullscreen"}},
+          {"is_maximized", {"Maximized", "Not maximized"}},
+          {"is_maximized_to_edges", {"Maximized to edges", "Not maximized to edges"}},
+          {"is_pinned", {"Pinned", "Not pinned"}},
+          {"is_scratchpad", {"Scratchpad", "Not in scratchpad"}},
+          {"is_alone", {"Alone in layout", "Not alone"}},
+          {"is_only_window", {"Only window", "Not the only window"}},
+          {"is_cast_target", {"Being captured", "Not captured"}},
+          {"at_startup", {"At startup", "After startup"}},
+      };
+      for (const auto& [key, labels] : kBoolMatches) {
+        if (const nlohmann::json* value = field(*match, key); value != nullptr && value->is_boolean()) {
+          chips.push_back(std::string(value->get<bool>() ? labels.first : labels.second));
+        }
+      }
+    }
+    if (chips.empty()) {
+      chips.push_back("Every window");
+    }
+    return chips;
+  }
+
+  std::vector<std::string> ruleEffectChips(const nlohmann::json& rule) {
+    std::vector<std::string> chips;
+    if (!rule.is_object()) {
+      return chips;
+    }
+    std::set<std::string> handled;
+    const auto takeBool = [&](std::string_view key, std::string_view on, std::string_view off) {
+      const nlohmann::json* value = field(rule, key);
+      if (value == nullptr || !value->is_boolean()) {
+        return false;
+      }
+      handled.insert(std::string(key));
+      if (value->get<bool>()) {
+        chips.push_back(std::string(on));
+      } else if (!off.empty()) {
+        chips.push_back(std::string(off));
+      }
+      return true;
+    };
+    takeBool("default_floating", "Float", "Tile");
+    takeBool("default_fullscreen", "Fullscreen", "");
+    takeBool("default_maximize", "Maximized", "");
+    takeBool("default_maximize_to_edges", "Maximize to edges", "");
+    takeBool("default_pinned", "Pinned", "");
+    takeBool("default_focused", "Focus on open", "No focus on open");
+    if (const nlohmann::json* size = field(rule, "default_floating_size_px");
+        size != nullptr && size->is_object()) {
+      const nlohmann::json* width = field(*size, "width");
+      const nlohmann::json* height = field(*size, "height");
+      if (width != nullptr && height != nullptr && width->is_number() && height->is_number()) {
+        chips.push_back("Float " + width->dump() + "×" + height->dump() + " px");
+        handled.insert("default_floating_size_px");
+      }
+    }
+    if (const nlohmann::json* size = field(rule, "default_floating_size");
+        size != nullptr && size->is_object()) {
+      const nlohmann::json* width = field(*size, "width");
+      const nlohmann::json* height = field(*size, "height");
+      if (width != nullptr && height != nullptr && width->is_number() && height->is_number()) {
+        chips.push_back("Float " + numberText(width->get<double>() * 100.0) + "%×"
+                        + numberText(height->get<double>() * 100.0) + "%");
+        handled.insert("default_floating_size");
+      }
+    }
+    if (const nlohmann::json* size = field(rule, "default_size");
+        size != nullptr && size->is_array() && size->size() >= 2) {
+      chips.push_back("Float " + (*size)[0].dump() + "×" + (*size)[1].dump() + " px");
+      handled.insert("default_size");
+    }
+    if (const nlohmann::json* position = field(rule, "default_position");
+        position != nullptr && position->is_object()) {
+      const nlohmann::json* x = field(*position, "x");
+      const nlohmann::json* y = field(*position, "y");
+      if (x != nullptr && y != nullptr && x->is_number_integer() && y->is_number_integer()) {
+        std::string text = "Position " + std::to_string(x->get<int>()) + ", " + std::to_string(y->get<int>());
+        if (const nlohmann::json* anchor = field(*position, "anchor");
+            anchor != nullptr && anchor->is_string() && anchor->get<std::string>() != "top_left") {
+          text += " (" + anchor->get<std::string>() + ")";
+        }
+        chips.push_back(std::move(text));
+      }
+      handled.insert("default_position");
+    }
+    if (const nlohmann::json* workspace = field(rule, "default_workspace"); workspace != nullptr) {
+      if (workspace->is_string()) {
+        chips.push_back("Workspace " + workspace->get<std::string>());
+      } else if (workspace->is_number_integer()) {
+        chips.push_back("Workspace " + std::to_string(workspace->get<std::int64_t>()));
+      }
+      handled.insert("default_workspace");
+    }
+    if (const nlohmann::json* output = field(rule, "default_output");
+        output != nullptr && output->is_string()) {
+      chips.push_back("Output " + displayPattern(*output));
+      handled.insert("default_output");
+    }
+    if (const nlohmann::json* scratchpad = field(rule, "default_scratchpad");
+        scratchpad != nullptr && scratchpad->is_string()) {
+      chips.push_back(scratchpad->get<std::string>().empty()
+                          ? "Scratchpad"
+                          : "Scratchpad: " + scratchpad->get<std::string>());
+      handled.insert("default_scratchpad");
+    }
+    if (const nlohmann::json* opacity = field(rule, "opacity"); opacity != nullptr && opacity->is_number()) {
+      chips.push_back("Opacity " + numberText(opacity->get<double>() * 100.0) + "%");
+      handled.insert("opacity");
+    }
+    takeBool("blur", "Blur", "No blur");
+    if (const nlohmann::json* dim = field(rule, "dim_behind"); dim != nullptr && dim->is_number()) {
+      chips.push_back("Dim behind " + numberText(dim->get<double>() * 100.0) + "%");
+      handled.insert("dim_behind");
+    }
+    if (const nlohmann::json* border = field(rule, "border_width");
+        border != nullptr && border->is_number_integer()) {
+      chips.push_back(border->get<int>() == 0 ? "No border" : "Border " + std::to_string(border->get<int>()) + " px");
+      handled.insert("border_width");
+    }
+    if (const nlohmann::json* radius = field(rule, "corner_radius");
+        radius != nullptr && radius->is_number_integer()) {
+      chips.push_back(radius->get<int>() == 0 ? "Square corners" : "Radius " + std::to_string(radius->get<int>()) + " px");
+      handled.insert("corner_radius");
+    }
+    takeBool("shadow", "Shadow", "No shadow");
+    takeBool("block_capture", "Hide from capture", "Allow capture");
+    takeBool("focus_on_activate", "Focus on activation", "Ignore activation");
+    takeBool("allow_shortcuts_inhibit", "Allow shortcut inhibit", "Keep shortcuts working");
+    takeBool("confine_pointer", "Confine pointer", "");
+    takeBool("windowed_fullscreen", "Fullscreen in window", "");
+    takeBool("background_render", "Keep drawing when hidden", "");
+    takeBool("attach_to_parent", "Attach to parent", "Detach from parent");
+    for (const std::string_view key : {"vrr", "tearing", "hdr"}) {
+      if (const nlohmann::json* value = field(rule, key);
+          value != nullptr && (value->is_string() || value->is_boolean())) {
+        std::string label(key);
+        label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+        chips.push_back(label + ": " + (value->is_string() ? value->get<std::string>() : (value->get<bool>() ? "on" : "off")));
+        handled.insert(std::string(key));
+      }
+    }
+    if (const nlohmann::json* titleBar = field(rule, "title_bar");
+        titleBar != nullptr && titleBar->is_string()) {
+      chips.push_back("Title bar: " + titleBar->get<std::string>());
+      handled.insert("title_bar");
+    }
+    if (const nlohmann::json* effect = field(rule, "window_effect");
+        effect != nullptr && effect->is_string() && !effect->get<std::string>().empty()) {
+      chips.push_back("Window effect: " + effect->get<std::string>());
+      handled.insert("window_effect");
+    }
+    std::size_t extra = 0;
+    for (auto it = rule.begin(); it != rule.end(); ++it) {
+      if (it.key() == "match" || handled.contains(it.key())) {
+        continue;
+      }
+      ++extra;
+    }
+    if (extra > 0) {
+      chips.push_back(std::format("+{} more", extra));
+    }
+    return chips;
   }
 
   std::string regexEscape(std::string_view value) {

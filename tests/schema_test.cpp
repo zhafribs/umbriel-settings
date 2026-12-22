@@ -666,6 +666,45 @@ namespace {
     expect(fractionKeys.hasSize(), "fractional schema has a size key");
   }
 
+  void testWindowRulePresentation() {
+    using nlohmann::json;
+    const json firefox = {
+        {"match", {{"app_id", "^firefox$"}}},
+        {"default_floating", true},
+        {"default_floating_size_px", {{"width", 1080}, {"height", 920}}},
+        {"opacity", 0.85},
+    };
+    expect(window_rules::ruleTitle(firefox) == "Firefox", "window rule title uses app name");
+    expect(
+        window_rules::ruleMatchChips(firefox) == std::vector<std::string>{"App: firefox"},
+        "window rule match chips are humanized"
+    );
+    const std::vector<std::string> effects = window_rules::ruleEffectChips(firefox);
+    expect(
+        std::ranges::find(effects, "Float") != effects.end()
+            && std::ranges::find(effects, "Float 1080×920 px") != effects.end()
+            && std::ranges::find(effects, "Opacity 85%") != effects.end(),
+        "window rule effect chips summarize common properties"
+    );
+
+    const json steamRule = {
+        {"match", {{"app_id", "^steam$"}, {"title", "^Friends List$"}}},
+        {"default_floating", true},
+    };
+    expect(window_rules::ruleTitle(steamRule) == "Steam — Friends List", "window rule title combines app and title");
+    const json allWindows = {{"blur", true}};
+    expect(window_rules::ruleTitle(allWindows) == "Every window", "empty selector is shown as every window");
+    expect(
+        window_rules::ruleMatchChips(allWindows) == std::vector<std::string>{"Every window"},
+        "empty selector gets an every-window chip"
+    );
+    const json pictureInPicture = {{"match", {{"title", R"(^([Pp]icture[-\s]?[Ii]n[-\s]?[Pp]icture)(.*)$)"}}}};
+    expect(
+        window_rules::ruleTitle(pictureInPicture) == "Picture-in-Picture",
+        "known title pattern gets a readable name"
+    );
+  }
+
   void testWindowRuleDetection() {
     using nlohmann::json;
     const schema::Result legacy = schema::parse(kWindowRuleLegacySchema);
@@ -1625,6 +1664,7 @@ int main() {
   testWindowRules(root);
   testWindowRuleValidation();
   testWindowRuleCatalog();
+  testWindowRulePresentation();
   testWindowRuleDetection();
   testWindowRuleConfigValidation(root);
   testResolveOrigin();

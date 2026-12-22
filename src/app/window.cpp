@@ -921,6 +921,9 @@ void SettingsWindow::resetWindowRules() {
   m_windowRuleEditIndex.reset();
   m_windowRuleEditFingerprint.clear();
   m_windowRuleError.clear();
+  m_windowRuleFieldsExpanded = false;
+  m_windowRuleCaptureAdvanced = false;
+  m_windowRuleExpandedConfigs.clear();
   m_windowRulePickerOpen = false;
   m_windowRuleWindows.clear();
   m_windowRuleWindowsError.clear();
@@ -1000,6 +1003,9 @@ void SettingsWindow::discardChanges() {
   m_windowRuleEditIndex.reset();
   m_windowRuleEditFingerprint.clear();
   m_windowRuleError.clear();
+  m_windowRuleFieldsExpanded = false;
+  m_windowRuleCaptureAdvanced = false;
+  m_windowRuleExpandedConfigs.clear();
   m_windowRulePickerOpen = false;
   m_windowRuleWindows.clear();
   m_windowRuleWindowsError.clear();

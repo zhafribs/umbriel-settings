@@ -117,6 +117,9 @@ namespace window_rules {
   [[nodiscard]] std::string fingerprint(const nlohmann::json& rule);
   [[nodiscard]] bool hasSelectors(const nlohmann::json& rule);
   [[nodiscard]] std::string ruleSummary(const nlohmann::json& rule);
+  [[nodiscard]] std::string ruleTitle(const nlohmann::json& rule);
+  [[nodiscard]] std::vector<std::string> ruleMatchChips(const nlohmann::json& rule);
+  [[nodiscard]] std::vector<std::string> ruleEffectChips(const nlohmann::json& rule);
 
   [[nodiscard]] std::string regexEscape(std::string_view value);
   [[nodiscard]] std::string exactRegex(std::string_view value);

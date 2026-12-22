@@ -2,6 +2,110 @@
 
 using namespace settings_ui;
 
+namespace {
+
+  std::string joinChips(const std::vector<std::string>& chips) {
+    std::string text;
+    for (const std::string& chip : chips) {
+      if (!text.empty()) {
+        text += " · ";
+      }
+      text += chip;
+    }
+    return text;
+  }
+
+  void addRuleChipLine(Flex& parent, std::string_view label, const std::vector<std::string>& chips, float scale,
+                       bool primary) {
+    if (chips.empty()) {
+      return;
+    }
+    auto row = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceXs * scale,
+        .fillWidth = true,
+    });
+    auto caption = makeLabel(
+        label, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant), FontWeight::Bold
+    );
+    caption->setMinWidth(54.0F * scale);
+    row->addChild(std::move(caption));
+    for (const std::string& chip : chips) {
+      row->addChild(makeBadge(
+          chip,
+          primary ? colorSpecFromRole(ColorRole::Primary, 0.14F)
+                  : colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.5F),
+          primary ? colorSpecFromRole(ColorRole::Primary) : colorSpecFromRole(ColorRole::OnSurfaceVariant),
+          scale
+      ));
+    }
+    parent.addChild(std::move(row));
+  }
+
+  void addRuleIconButton(
+      Flex& row, std::string glyph, std::string tooltip, bool enabled, float scale,
+      std::function<void()> onClick
+  ) {
+    row.addChild(ui::button({
+        .glyph = std::move(glyph),
+        .glyphSize = Style::fontSizeBody * scale,
+        .enabled = enabled,
+        .variant = ButtonVariant::Ghost,
+        .tooltip = std::move(tooltip),
+        .minWidth = Style::controlHeightSm * scale,
+        .minHeight = Style::controlHeightSm * scale,
+        .padding = Style::spaceXs * scale,
+        .styleRadius = Style::radiusMd,
+        .styleRadiusScale = scale,
+        .onClick = std::move(onClick),
+    }));
+  }
+
+  std::string configKey(std::string_view prefix, std::size_t index, const nlohmann::json& rule) {
+    return std::string(prefix) + ":" + std::to_string(index) + ":" + window_rules::fingerprint(rule);
+  }
+
+  void addRuleConfigToggle(Flex& row, bool expanded, float scale, std::function<void()> onClick) {
+    row.addChild(ui::button({
+        .text = "Config",
+        .glyph = expanded ? "chevron-up" : "chevron-down",
+        .fontSize = Style::fontSizeMini * scale,
+        .glyphSize = Style::fontSizeMini * scale,
+        .variant = ButtonVariant::Ghost,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = std::move(onClick),
+    }));
+  }
+
+  void addRuleChips(Flex& parent, const nlohmann::json& rule, float scale) {
+    addRuleChipLine(parent, "Matches", window_rules::ruleMatchChips(rule), scale, false);
+    const std::vector<std::string> effects = window_rules::ruleEffectChips(rule);
+    if (effects.empty()) {
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceXs * scale,
+          .fillWidth = true,
+      });
+      auto caption = makeLabel(
+          "Changes", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant), FontWeight::Bold
+      );
+      caption->setMinWidth(54.0F * scale);
+      row->addChild(std::move(caption));
+      row->addChild(makeLabel(
+          "No properties set", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      parent.addChild(std::move(row));
+    } else {
+      addRuleChipLine(parent, "Changes", effects, scale, true);
+    }
+  }
+
+} // namespace
+
 void SettingsWindow::addWindowRuleField(
     Flex& parent, const window_rules::RuleField& field, const window_rules::GeometryKeys& geometry,
     nlohmann::json& draft, float scale
@@ -66,7 +170,9 @@ void SettingsWindow::addWindowRuleField(
   if (!field.meta.unit.empty()) {
     caption += "  ·  " + field.meta.unit;
   }
-  block->addChild(makeLabel(caption, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)));
+  if (m_showAdvanced) {
+    block->addChild(makeLabel(caption, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)));
+  }
   if (!field.meta.description.empty()) {
     block->addChild(makeLabel(
         field.meta.description, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
@@ -98,7 +204,7 @@ void SettingsWindow::addWindowRuleField(
     }
     auto input = ui::input({
         .value = initial,
-        .placeholder = std::string("ECMAScript regex; separate multiple with ;"),
+        .placeholder = std::string("Exact value or regex; use ; for multiple"),
         .fontSize = Style::fontSizeBody * scale,
         .controlHeight = Style::controlHeight * scale,
         .horizontalPadding = Style::spaceSm * scale,
@@ -353,10 +459,12 @@ void SettingsWindow::addWindowRulePositionField(
           },
   }));
   block->addChild(std::move(titleRow));
-  block->addChild(makeLabel(
-      field.path.substr(0, field.path.rfind('.')) + "  ·  usable-area coordinates",
-      Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
+  if (m_showAdvanced) {
+    block->addChild(makeLabel(
+        field.path.substr(0, field.path.rfind('.')) + "  ·  usable-area coordinates",
+        Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+  }
   block->addChild(makeLabel(
       "X and Y are committed together. The anchor is set separately.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
@@ -457,6 +565,25 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRuleEditor(float scale) {
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
 
+  auto preview = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = Style::spaceXs * scale,
+      .padding = Style::spaceSm * scale,
+      .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.25F),
+      .radius = Style::scaledRadiusMd(scale),
+      .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.25F),
+      .borderWidth = Style::borderWidth,
+  });
+  preview->addChild(makeLabel(
+      "Preview", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant), FontWeight::Bold
+  ));
+  preview->addChild(makeLabel(
+      window_rules::ruleTitle(draft), Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface),
+      FontWeight::Bold
+  ));
+  addRuleChips(*preview, draft, scale);
+  editor->addChild(std::move(preview));
+
   const std::vector<window_rules::RuleField> fields = window_rules::fieldCatalog(m_schema);
   const window_rules::GeometryKeys geometry = window_rules::geometryKeys(m_schema);
   if (fields.empty()) {
@@ -466,38 +593,128 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRuleEditor(float scale) {
         Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
     ));
   }
-  static constexpr std::array<std::string_view, 5> kGroups{
-      "Match", "Opening", "Live appearance", "Live behavior", "Other"};
-  for (const std::string_view group : kGroups) {
-    const bool hasGroup = std::ranges::any_of(fields, [group, &geometry](const window_rules::RuleField& field) {
-      const bool positionLeaf = !geometry.positionTable.empty()
-          && field.key == geometry.positionTable + ".y";
-      return field.group == group && !positionLeaf;
-    });
-    if (!hasGroup) {
-      continue;
+  const auto renderField = [&](const window_rules::RuleField& field) {
+    if (!geometry.positionTable.empty() && field.key == geometry.positionTable + ".x") {
+      addWindowRulePositionField(*editor, field, draft, scale);
+    } else {
+      addWindowRuleField(*editor, field, geometry, draft, scale);
     }
-    editor->addChild(ui::separator({}));
-    editor->addChild(makeLabel(
-        group == "Opening" ? "Opening properties" : group, Style::fontSizeBody * scale,
-        colorSpecFromRole(ColorRole::Primary), FontWeight::Bold
-    ));
-    for (const window_rules::RuleField& field : fields) {
-      if (field.group != group) {
-        continue;
-      }
-      if (!geometry.positionTable.empty() && field.key == geometry.positionTable + ".x") {
-        addWindowRulePositionField(*editor, field, draft, scale);
-      } else {
-        addWindowRuleField(*editor, field, geometry, draft, scale);
+  };
+  const bool searching = !m_searchQuery.empty();
+  const bool fullFields = m_showAdvanced || m_windowRuleFieldsExpanded || searching;
+  if (!fullFields) {
+    using Group = std::pair<std::string, std::vector<std::string>>;
+    std::vector<Group> quickGroups;
+    quickGroups.push_back({"Match", {
+        "match.app_id", "match.title", "match.output", "match.workspace", "match.content_type",
+        "match.is_dialog", "match.is_floating", "match.is_fullscreen", "match.is_focused",
+    }});
+    std::vector<std::string> opening{
+        "default_floating", "default_workspace", "default_output", "default_fullscreen",
+        "default_maximize", "default_scratchpad", "default_focused",
+        "default_floating_size_px.width", "default_floating_size_px.height",
+        "default_floating_size.width", "default_floating_size.height", "default_size",
+    };
+    if (!geometry.positionTable.empty()) {
+      opening.push_back(geometry.positionTable + ".x");
+    }
+    quickGroups.push_back({"Opening", std::move(opening)});
+    quickGroups.push_back({"Appearance", {
+        "opacity", "blur", "dim_behind", "border_width", "corner_radius", "shadow",
+    }});
+    quickGroups.push_back({"Behavior", {
+        "block_capture", "focus_on_activate", "allow_shortcuts_inhibit", "windowed_fullscreen",
+        "vrr", "tearing", "hdr",
+    }});
+    for (const auto& [title, allowed] : quickGroups) {
+      bool groupAdded = false;
+      for (const window_rules::RuleField& field : fields) {
+        if (std::ranges::find(allowed, field.key) == allowed.end()) {
+          continue;
+        }
+        if (!geometry.positionTable.empty() && field.key == geometry.positionTable + ".y") {
+          continue;
+        }
+        if (!groupAdded) {
+          editor->addChild(ui::separator({}));
+          editor->addChild(makeLabel(
+              title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Primary), FontWeight::Bold
+          ));
+          groupAdded = true;
+        }
+        renderField(field);
       }
     }
-    if (group == "Match" && !window_rules::hasSelectors(draft)) {
+    if (!window_rules::hasSelectors(draft)) {
       editor->addChild(makeLabel(
           "This rule has no match selectors and would affect every window.",
           Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Secondary)
       ));
     }
+  } else {
+    static constexpr std::array<std::string_view, 5> kGroups{
+        "Match", "Opening", "Live appearance", "Live behavior", "Other"};
+    for (const std::string_view group : kGroups) {
+      const bool hasGroup = std::ranges::any_of(fields, [group, &geometry](const window_rules::RuleField& field) {
+        const bool positionLeaf = !geometry.positionTable.empty()
+            && field.key == geometry.positionTable + ".y";
+        return field.group == group && !positionLeaf;
+      });
+      if (!hasGroup) {
+        continue;
+      }
+      editor->addChild(ui::separator({}));
+      editor->addChild(makeLabel(
+          group == "Opening" ? "Opening properties" : group, Style::fontSizeBody * scale,
+          colorSpecFromRole(ColorRole::Primary), FontWeight::Bold
+      ));
+      for (const window_rules::RuleField& field : fields) {
+        if (field.group != group) {
+          continue;
+        }
+        if (!geometry.positionTable.empty() && field.key == geometry.positionTable + ".y") {
+          continue;
+        }
+        renderField(field);
+      }
+      if (group == "Match" && !window_rules::hasSelectors(draft)) {
+        editor->addChild(makeLabel(
+            "This rule has no match selectors and would affect every window.",
+            Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Secondary)
+        ));
+      }
+    }
+  }
+
+  if (!m_showAdvanced && !searching) {
+    auto fieldsRow = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceSm * scale,
+        .fillWidth = true,
+    });
+    fieldsRow->addChild(ui::button({
+        .text = m_windowRuleFieldsExpanded ? "Fewer fields" : "More fields",
+        .glyph = m_windowRuleFieldsExpanded ? "chevron-up" : "chevron-down",
+        .fontSize = Style::fontSizeCaption * scale,
+        .glyphSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Ghost,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick =
+            [this]() {
+              m_windowRuleFieldsExpanded = !m_windowRuleFieldsExpanded;
+              requestRebuild();
+            },
+    }));
+    fieldsRow->addChild(makeLabel(
+        m_windowRuleFieldsExpanded ? "Showing all window-rule fields"
+                                   : "Colors, effects, title bar, and other advanced fields",
+        Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    editor->addChild(std::move(fieldsRow));
   }
 
   if (!m_windowRuleError.empty()) {
@@ -526,6 +743,7 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRuleEditor(float scale) {
             m_windowRuleEditIndex.reset();
             m_windowRuleEditFingerprint.clear();
             m_windowRuleError.clear();
+            m_windowRuleFieldsExpanded = false;
             requestRebuild();
           },
   }));
@@ -575,6 +793,7 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRuleEditor(float scale) {
             m_windowRuleEditIndex.reset();
             m_windowRuleEditFingerprint.clear();
             m_windowRuleError.clear();
+            m_windowRuleFieldsExpanded = false;
             m_windowRuleCaptureNotice.clear();
             m_applyNotice.clear();
             m_applyNoticeError = false;
@@ -611,28 +830,89 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulePicker(float scale) {
   const auto addCapture = [this, &captureRow, scale](
                               std::string_view label, bool window_rules::CaptureOptions::*member
                           ) {
-    captureRow->addChild(ui::checkbox({
+    auto chunk = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceXs * scale,
+    });
+    chunk->addChild(ui::checkbox({
         .checked = m_windowRuleCapture.*member,
         .scale = scale,
         .onChange = [this, member](bool checked) { m_windowRuleCapture.*member = checked; },
     }));
-    captureRow->addChild(makeLabel(
+    chunk->addChild(makeLabel(
         label, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
+    captureRow->addChild(std::move(chunk));
   };
   addCapture("Application ID", &window_rules::CaptureOptions::appId);
   addCapture("Size", &window_rules::CaptureOptions::size);
   addCapture("Position", &window_rules::CaptureOptions::position);
   addCapture("Title", &window_rules::CaptureOptions::title);
-  addCapture("XDG tag", &window_rules::CaptureOptions::tag);
-  addCapture("Content type", &window_rules::CaptureOptions::contentType);
   addCapture("Output", &window_rules::CaptureOptions::output);
-  addCapture("Dialog", &window_rules::CaptureOptions::dialog);
-  addCapture("Force floating", &window_rules::CaptureOptions::forceFloating);
   picker->addChild(std::move(captureRow));
+
+  auto moreCaptureRow = ui::row({
+      .align = FlexAlign::Center,
+      .wrap = true,
+      .gap = Style::spaceSm * scale,
+      .fillWidth = true,
+  });
+  moreCaptureRow->addChild(ui::button({
+      .text = m_windowRuleCaptureAdvanced ? "Fewer capture options" : "More capture options",
+      .glyph = m_windowRuleCaptureAdvanced ? "chevron-up" : "chevron-down",
+      .fontSize = Style::fontSizeCaption * scale,
+      .glyphSize = Style::fontSizeCaption * scale,
+      .variant = ButtonVariant::Ghost,
+      .minHeight = Style::controlHeightSm * scale,
+      .paddingV = Style::spaceXs * scale,
+      .paddingH = Style::spaceSm * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .onClick =
+          [this]() {
+            m_windowRuleCaptureAdvanced = !m_windowRuleCaptureAdvanced;
+            requestRebuild();
+          },
+  }));
+  moreCaptureRow->addChild(makeLabel(
+      "XDG tag, content type, dialog, and force floating",
+      Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+  ));
+  picker->addChild(std::move(moreCaptureRow));
+
+  if (m_windowRuleCaptureAdvanced) {
+    auto advancedCaptureRow = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceMd * scale,
+        .fillWidth = true,
+    });
+    const auto addAdvancedCapture = [this, &advancedCaptureRow, scale](
+                                        std::string_view label, bool window_rules::CaptureOptions::*member
+                                    ) {
+      auto chunk = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceXs * scale,
+      });
+      chunk->addChild(ui::checkbox({
+          .checked = m_windowRuleCapture.*member,
+          .scale = scale,
+          .onChange = [this, member](bool checked) { m_windowRuleCapture.*member = checked; },
+      }));
+      chunk->addChild(makeLabel(
+          label, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      advancedCaptureRow->addChild(std::move(chunk));
+    };
+    addAdvancedCapture("XDG tag", &window_rules::CaptureOptions::tag);
+    addAdvancedCapture("Content type", &window_rules::CaptureOptions::contentType);
+    addAdvancedCapture("Dialog", &window_rules::CaptureOptions::dialog);
+    addAdvancedCapture("Force floating", &window_rules::CaptureOptions::forceFloating);
+    picker->addChild(std::move(advancedCaptureRow));
+  }
+
   picker->addChild(makeLabel(
       "Defaults capture the exact application ID and, for floating windows that are not fullscreen or "
-      "maximized, the pixel size. Title, tag, content type, output, position, and dialog are opt-in. "
+      "maximized, the pixel size. Size and position are skipped for tiled, fullscreen, or maximized windows. "
       "Position is relative to the output's usable area.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
@@ -681,6 +961,7 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulePicker(float scale) {
       .onClick =
           [this]() {
             m_windowRulePickerOpen = false;
+            m_windowRuleCaptureAdvanced = false;
             m_windowRuleCaptureNotice.clear();
             requestRebuild();
           },
@@ -824,6 +1105,8 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulePicker(float scale) {
               m_windowRuleEditIndex.reset();
               m_windowRuleEditFingerprint.clear();
               m_windowRuleError.clear();
+              m_windowRuleFieldsExpanded = false;
+              m_windowRuleCaptureAdvanced = false;
               m_windowRulePickerOpen = false;
               m_windowRuleCaptureNotice = std::move(notice);
               requestRebuild();
@@ -925,6 +1208,35 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
     }
   }
 
+  if (m_showAdvanced && query.empty() && !m_showOverriddenOnly) {
+    auto advancedBar = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceSm * scale,
+        .fillWidth = true,
+    });
+    advancedBar->addChild(makeLabel(
+        "Showing all advanced window-rule settings", Style::fontSizeCaption * scale,
+        colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    advancedBar->addChild(ui::spacer());
+    advancedBar->addChild(ui::button({
+        .text = "Simple controls",
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Outline,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick =
+            [this]() {
+              m_showAdvanced = false;
+              m_contentScrollState.offset = 0.0F;
+              requestRebuild();
+            },
+    }));
+    page->addChild(std::move(advancedBar));
+  }
+
   if (m_windowRuleDraft.has_value()) {
     const std::string editorTitle = m_windowRuleEditIndex.has_value() ? "Edit window rule" : "New window rule";
     Node* editorCardNode = nullptr;
@@ -977,6 +1289,7 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
         return true;
       }
       return StringUtils::containsInsensitive(window_rules::ruleSummary(rule), query)
+          || StringUtils::containsInsensitive(window_rules::ruleTitle(rule), query)
           || StringUtils::containsInsensitive(rule.dump(), query);
     };
 
@@ -992,6 +1305,8 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
         continue;
       }
       ++visibleManaged;
+      const std::string config = configKey("managed", index, rule);
+      const bool configExpanded = m_windowRuleExpandedConfigs.contains(config);
       auto card = ui::column({
           .align = FlexAlign::Stretch,
           .gap = Style::spaceXs * scale,
@@ -1005,19 +1320,9 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
           .fillWidth = true,
       });
       titleRow->addChild(makeLabel(
-          window_rules::ruleSummary(rule), Style::fontSizeBody * scale,
+          window_rules::ruleTitle(rule), Style::fontSizeBody * scale,
           colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
       ));
-      titleRow->addChild(makeBadge(
-          "Managed", colorSpecFromRole(ColorRole::Primary, 0.16F),
-          colorSpecFromRole(ColorRole::Primary), scale
-      ));
-      if (!window_rules::hasSelectors(rule)) {
-        titleRow->addChild(makeBadge(
-            "Matches all", colorSpecFromRole(ColorRole::Secondary, 0.16F),
-            colorSpecFromRole(ColorRole::Secondary), scale
-        ));
-      }
       if (inheritedFollows(index)) {
         titleRow->addChild(makeBadge(
             "Later", colorSpecFromRole(ColorRole::ErrorContainer, 0.3F),
@@ -1025,9 +1330,19 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
         ));
       }
       titleRow->addChild(ui::spacer());
+      addRuleConfigToggle(*titleRow, configExpanded, scale, [this, config]() {
+        if (m_windowRuleExpandedConfigs.contains(config)) {
+          m_windowRuleExpandedConfigs.erase(config);
+        } else {
+          m_windowRuleExpandedConfigs.insert(config);
+        }
+        requestRebuild();
+      });
       titleRow->addChild(ui::button({
           .text = "Edit",
+          .glyph = "pencil",
           .fontSize = Style::fontSizeMini * scale,
+          .glyphSize = Style::fontSizeMini * scale,
           .variant = ButtonVariant::Ghost,
           .minHeight = Style::controlHeightSm * scale,
           .paddingV = Style::spaceXs * scale,
@@ -1039,103 +1354,71 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
                 m_windowRuleEditIndex = index;
                 m_windowRuleEditFingerprint = window_rules::fingerprint(rule);
                 m_windowRuleError.clear();
+                m_windowRuleFieldsExpanded = false;
                 requestRebuild();
               },
       }));
-      titleRow->addChild(ui::button({
-          .text = "Duplicate",
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = ButtonVariant::Ghost,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, rule, index]() {
-                std::vector<nlohmann::json> updated = m_windowRules.managed;
-                if (index > updated.size()) {
-                  return;
-                }
-                updated.insert(updated.begin() + static_cast<std::ptrdiff_t>(index + 1), rule);
-                window_rules::setManagedRules(m_store, updated);
-                m_windowRules.managed = std::move(updated);
-                m_applyNotice.clear();
-                m_applyNoticeError = false;
-                requestRebuild();
-              },
-      }));
-      titleRow->addChild(ui::button({
-          .text = "Delete",
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = ButtonVariant::Ghost,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, index]() {
-                if (index >= m_windowRules.managed.size()) {
-                  return;
-                }
-                std::vector<nlohmann::json> updated = m_windowRules.managed;
-                updated.erase(updated.begin() + static_cast<std::ptrdiff_t>(index));
-                window_rules::setManagedRules(m_store, updated);
-                m_windowRules.managed = std::move(updated);
-                m_applyNotice.clear();
-                m_applyNoticeError = false;
-                requestRebuild();
-              },
-      }));
-      titleRow->addChild(ui::button({
-          .text = "Move Up",
-          .fontSize = Style::fontSizeMini * scale,
-          .enabled = index > 0,
-          .variant = ButtonVariant::Ghost,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, index]() {
-                if (index == 0 || index >= m_windowRules.managed.size()) {
-                  return;
-                }
-                std::vector<nlohmann::json> updated = m_windowRules.managed;
-                std::swap(updated[index], updated[index - 1]);
-                window_rules::setManagedRules(m_store, updated);
-                m_windowRules.managed = std::move(updated);
-                m_applyNotice.clear();
-                m_applyNoticeError = false;
-                requestRebuild();
-              },
-      }));
-      titleRow->addChild(ui::button({
-          .text = "Move Down",
-          .fontSize = Style::fontSizeMini * scale,
-          .enabled = index + 1 < m_windowRules.managed.size(),
-          .variant = ButtonVariant::Ghost,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick =
-              [this, index]() {
-                if (index + 1 >= m_windowRules.managed.size()) {
-                  return;
-                }
-                std::vector<nlohmann::json> updated = m_windowRules.managed;
-                std::swap(updated[index], updated[index + 1]);
-                window_rules::setManagedRules(m_store, updated);
-                m_windowRules.managed = std::move(updated);
-                m_applyNotice.clear();
-                m_applyNoticeError = false;
-                requestRebuild();
-              },
-      }));
+      addRuleIconButton(*titleRow, "copy", "Duplicate rule", true, scale, [this, rule, index]() {
+        std::vector<nlohmann::json> updated = m_windowRules.managed;
+        if (index > updated.size()) {
+          return;
+        }
+        updated.insert(updated.begin() + static_cast<std::ptrdiff_t>(index + 1), rule);
+        window_rules::setManagedRules(m_store, updated);
+        m_windowRules.managed = std::move(updated);
+        m_applyNotice.clear();
+        m_applyNoticeError = false;
+        requestRebuild();
+      });
+      addRuleIconButton(*titleRow, "trash", "Delete rule", true, scale, [this, index]() {
+        if (index >= m_windowRules.managed.size()) {
+          return;
+        }
+        std::vector<nlohmann::json> updated = m_windowRules.managed;
+        updated.erase(updated.begin() + static_cast<std::ptrdiff_t>(index));
+        window_rules::setManagedRules(m_store, updated);
+        m_windowRules.managed = std::move(updated);
+        m_applyNotice.clear();
+        m_applyNoticeError = false;
+        requestRebuild();
+      });
+      addRuleIconButton(
+          *titleRow, "arrow-up", "Move up", index > 0, scale,
+          [this, index]() {
+            if (index == 0 || index >= m_windowRules.managed.size()) {
+              return;
+            }
+            std::vector<nlohmann::json> updated = m_windowRules.managed;
+            std::swap(updated[index], updated[index - 1]);
+            window_rules::setManagedRules(m_store, updated);
+            m_windowRules.managed = std::move(updated);
+            m_applyNotice.clear();
+            m_applyNoticeError = false;
+            requestRebuild();
+          }
+      );
+      addRuleIconButton(
+          *titleRow, "arrow-down", "Move down", index + 1 < m_windowRules.managed.size(), scale,
+          [this, index]() {
+            if (index + 1 >= m_windowRules.managed.size()) {
+              return;
+            }
+            std::vector<nlohmann::json> updated = m_windowRules.managed;
+            std::swap(updated[index], updated[index + 1]);
+            window_rules::setManagedRules(m_store, updated);
+            m_windowRules.managed = std::move(updated);
+            m_applyNotice.clear();
+            m_applyNoticeError = false;
+            requestRebuild();
+          }
+      );
       card->addChild(std::move(titleRow));
-      card->addChild(makeLabel(
-          rule.dump(), Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-      ));
+      addRuleChips(*card, rule, scale);
+      if (configExpanded) {
+        card->addChild(makeLabel(
+            rule.dump(), Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+        ));
+      }
       managedCard->addChild(std::move(card));
       managedCard->addChild(ui::separator({}));
     }
@@ -1152,10 +1435,30 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
         .fillWidth = true,
     });
     managedActions->addChild(ui::button({
-        .text = "Add Rule",
+        .text = "Detect from open window",
+        .glyph = "window",
         .fontSize = Style::fontSizeCaption * scale,
+        .glyphSize = Style::fontSizeCaption * scale,
         .enabled = hasWindowRuleSchema && m_store.loaded(),
         .variant = ButtonVariant::Primary,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick =
+            [this]() {
+              m_windowRulePickerOpen = true;
+              m_windowRuleCaptureAdvanced = false;
+              m_windowRuleCaptureNotice.clear();
+              refreshWindowRuleWindows();
+              requestRebuild();
+            },
+    }));
+    managedActions->addChild(ui::button({
+        .text = "Add rule manually",
+        .fontSize = Style::fontSizeCaption * scale,
+        .enabled = hasWindowRuleSchema && m_store.loaded(),
+        .variant = ButtonVariant::Outline,
         .minHeight = Style::controlHeightSm * scale,
         .paddingV = Style::spaceXs * scale,
         .paddingH = Style::spaceSm * scale,
@@ -1166,24 +1469,8 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
               m_windowRuleEditIndex.reset();
               m_windowRuleEditFingerprint.clear();
               m_windowRuleError.clear();
+              m_windowRuleFieldsExpanded = false;
               m_windowRuleCaptureNotice.clear();
-              requestRebuild();
-            },
-    }));
-    managedActions->addChild(ui::button({
-        .text = "Detect Window",
-        .fontSize = Style::fontSizeCaption * scale,
-        .enabled = hasWindowRuleSchema && m_store.loaded(),
-        .variant = ButtonVariant::Outline,
-        .minHeight = Style::controlHeightSm * scale,
-        .paddingV = Style::spaceXs * scale,
-        .paddingH = Style::spaceSm * scale,
-        .radius = Style::scaledRadiusMd(scale),
-        .onClick =
-            [this]() {
-              m_windowRulePickerOpen = true;
-              m_windowRuleCaptureNotice.clear();
-              refreshWindowRuleWindows();
               requestRebuild();
             },
     }));
@@ -1212,6 +1499,8 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
         continue;
       }
       ++visibleInherited;
+      const std::string config = configKey("inherited", index, rule);
+      const bool configExpanded = m_windowRuleExpandedConfigs.contains(config);
       auto card = ui::column({
           .align = FlexAlign::Stretch,
           .gap = Style::spaceXs * scale,
@@ -1225,19 +1514,13 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
           .fillWidth = true,
       });
       titleRow->addChild(makeLabel(
-          window_rules::ruleSummary(rule), Style::fontSizeBody * scale,
+          window_rules::ruleTitle(rule), Style::fontSizeBody * scale,
           colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
       ));
       titleRow->addChild(makeBadge(
           "Inherited", colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.65F),
           colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
       ));
-      if (!window_rules::hasSelectors(rule)) {
-        titleRow->addChild(makeBadge(
-            "Matches all", colorSpecFromRole(ColorRole::Secondary, 0.16F),
-            colorSpecFromRole(ColorRole::Secondary), scale
-        ));
-      }
       if (managedPrecedes(index)) {
         titleRow->addChild(makeBadge(
             "Later", colorSpecFromRole(ColorRole::ErrorContainer, 0.3F),
@@ -1245,9 +1528,19 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
         ));
       }
       titleRow->addChild(ui::spacer());
+      addRuleConfigToggle(*titleRow, configExpanded, scale, [this, config]() {
+        if (m_windowRuleExpandedConfigs.contains(config)) {
+          m_windowRuleExpandedConfigs.erase(config);
+        } else {
+          m_windowRuleExpandedConfigs.insert(config);
+        }
+        requestRebuild();
+      });
       titleRow->addChild(ui::button({
           .text = "Copy to managed",
+          .glyph = "copy",
           .fontSize = Style::fontSizeMini * scale,
+          .glyphSize = Style::fontSizeMini * scale,
           .variant = ButtonVariant::Outline,
           .minHeight = Style::controlHeightSm * scale,
           .paddingV = Style::spaceXs * scale,
@@ -1267,9 +1560,12 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
               },
       }));
       card->addChild(std::move(titleRow));
-      card->addChild(makeLabel(
-          rule.dump(), Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-      ));
+      addRuleChips(*card, rule, scale);
+      if (configExpanded) {
+        card->addChild(makeLabel(
+            rule.dump(), Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+        ));
+      }
       inheritedCard->addChild(std::move(card));
       inheritedCard->addChild(ui::separator({}));
     }
@@ -1281,6 +1577,31 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
       ));
     }
   }
+
+  if (!m_showAdvanced && query.empty() && !m_showOverriddenOnly) {
+    auto footer = ui::row({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::Center,
+        .fillWidth = true,
+    });
+    footer->addChild(ui::button({
+        .text = "Show all advanced window-rule settings",
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Outline,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceMd * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick =
+            [this]() {
+              m_showAdvanced = true;
+              m_contentScrollState.offset = 0.0F;
+              requestRebuild();
+            },
+    }));
+    page->addChild(std::move(footer));
+  }
+  hideEmptyPillRow(pillRow);
 
   (void)renderer;
   return page;

@@ -303,6 +303,9 @@ private:
   std::optional<std::size_t> m_windowRuleEditIndex;
   std::string m_windowRuleEditFingerprint;
   std::string m_windowRuleError;
+  bool m_windowRuleFieldsExpanded = false;
+  bool m_windowRuleCaptureAdvanced = false;
+  std::unordered_set<std::string> m_windowRuleExpandedConfigs;
   std::vector<window_rules::WindowInfo> m_windowRuleWindows;
   std::unordered_map<std::string, window_rules::UsableArea> m_windowRuleUsableAreas;
   std::string m_windowRuleWindowsError;
