@@ -13,6 +13,40 @@ namespace {
     return label;
   }
 
+  std::string humanizeOutputMode(std::string_view mode, double scale) {
+    const auto [width, height] = settings_ui::modeDimensions(mode);
+    if (width <= 0 || height <= 0) {
+      return std::string(mode);
+    }
+    std::string text = std::format("{} × {}", width, height);
+    const std::size_t at = mode.find('@');
+    if (at != std::string_view::npos) {
+      try {
+        const double hz = std::stod(std::string(mode.substr(at + 1)));
+        std::string refresh = std::format("{:.2f}", hz);
+        while (!refresh.empty() && refresh.back() == '0') {
+          refresh.pop_back();
+        }
+        if (!refresh.empty() && refresh.back() == '.') {
+          refresh.pop_back();
+        }
+        text += " · " + refresh + " Hz";
+      } catch (const std::exception&) {
+      }
+    }
+    if (std::abs(scale - 1.0) > 0.001) {
+      std::string scaleText = std::format("{:.2f}", scale);
+      while (!scaleText.empty() && scaleText.back() == '0') {
+        scaleText.pop_back();
+      }
+      if (!scaleText.empty() && scaleText.back() == '.') {
+        scaleText.pop_back();
+      }
+      text += " · " + scaleText + "×";
+    }
+    return text;
+  }
+
 } // namespace
 
 std::string SettingsWindow::outputPath(std::string_view output, std::string_view key) const {
@@ -233,14 +267,33 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
   }
 
   auto canvas = ui::box({
-      .fill = colorSpecFromRole(ColorRole::SurfaceContainer, 0.34F),
-      .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.45F),
+      .fill = colorSpecFromRole(ColorRole::SurfaceContainer, 0.26F),
+      .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.35F),
       .borderWidth = 1.0F * scale,
-      .radius = Style::scaledRadiusMd(scale),
+      .radius = Style::scaledRadiusLg(scale),
       .width = kCanvasWidth * scale,
       .height = kCanvasHeight * scale,
   });
   canvas->setClipChildren(true);
+
+  for (float gx = 64.0F * scale; gx < kCanvasWidth * scale; gx += 64.0F * scale) {
+    auto line = ui::box({
+        .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.10F),
+        .width = 1.0F * scale,
+        .height = kCanvasHeight * scale,
+    });
+    line->setPosition(gx, 0.0F);
+    canvas->addChild(std::move(line));
+  }
+  for (float gy = 64.0F * scale; gy < kCanvasHeight * scale; gy += 64.0F * scale) {
+    auto line = ui::box({
+        .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.10F),
+        .width = kCanvasWidth * scale,
+        .height = 1.0F * scale,
+    });
+    line->setPosition(0.0F, gy);
+    canvas->addChild(std::move(line));
+  }
 
   if (items.empty()) {
     auto empty = ui::column({
@@ -274,8 +327,10 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
   const float canvasScale = std::clamp(
       std::min(availableWidth / modelWidth, availableHeight / modelHeight), 0.02F * scale, 0.65F * scale
   );
-  const float originX = kCanvasPadding * scale;
-  const float originY = kCanvasPadding * scale;
+  const float contentWidth = modelWidth * canvasScale;
+  const float contentHeight = modelHeight * canvasScale;
+  const float originX = (kCanvasWidth * scale - contentWidth) / 2.0F;
+  const float originY = (kCanvasHeight * scale - contentHeight) / 2.0F;
 
   const auto snapPosition = [items, canvasScale](std::string_view name, int x, int y, float width, float height) {
     const float threshold = kSnapDistance / std::max(0.01F, canvasScale);
@@ -306,8 +361,8 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
   };
 
   for (const CanvasItem& item : items) {
-    const float width = std::max(44.0F * scale, item.width * canvasScale);
-    const float height = std::max(32.0F * scale, item.height * canvasScale);
+    const float width = std::max(72.0F * scale, item.width * canvasScale);
+    const float height = std::max(48.0F * scale, item.height * canvasScale);
     const float x = originX + (static_cast<float>(item.x) - minX) * canvasScale;
     const float y = originY + (static_cast<float>(item.y) - minY) * canvasScale;
     const bool selected = m_selectedOutput == item.name;
@@ -320,10 +375,12 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
     auto* areaPtr = area.get();
 
     area->addChild(ui::box({
-        .fill = colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::Surface, selected ? 0.82F : 0.90F),
-        .border = colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::OutlineVariant, selected ? 0.95F : 0.75F),
+        .fill = selected
+            ? colorSpecFromRole(ColorRole::PrimaryContainer, 0.42F)
+            : colorSpecFromRole(item.enabled ? ColorRole::SurfaceContainerHighest : ColorRole::Surface, 0.92F),
+        .border = colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::OutlineVariant, selected ? 0.95F : 0.55F),
         .borderWidth = (selected ? 2.0F : 1.0F) * scale,
-        .radius = Style::scaledRadiusSm(scale),
+        .radius = Style::scaledRadiusLg(scale),
         .width = width,
         .height = height,
     }));
@@ -331,24 +388,32 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
     auto labels = ui::column({
         .align = FlexAlign::Center,
         .justify = FlexJustify::Center,
-        .gap = 1.0F * scale,
+        .gap = 3.0F * scale,
         .width = width,
         .height = height,
     });
-    labels->addChild(makeLabel(
-        item.name, Style::fontSizeCaption * scale,
-        colorSpecFromRole(selected ? ColorRole::OnPrimary : ColorRole::OnSurface), FontWeight::Bold
-    ));
-    if (!item.mode.empty()) {
-      labels->addChild(makeLabel(
-          item.mode, Style::fontSizeMini * scale,
-          colorSpecFromRole(selected ? ColorRole::OnPrimary : ColorRole::OnSurfaceVariant)
-      ));
+    auto nameLabel = makeLabel(
+        item.name, Style::fontSizeBody * scale,
+        colorSpecFromRole(selected ? ColorRole::OnPrimaryContainer : ColorRole::OnSurface), FontWeight::Bold
+    );
+    nameLabel->setMaxLines(1);
+    nameLabel->setEllipsize(TextEllipsize::End);
+    labels->addChild(std::move(nameLabel));
+    const double itemScale = std::max(0.01, outputDouble(item.name, "scale", 1.0));
+    const std::string detail = humanizeOutputMode(item.mode, itemScale);
+    if (!detail.empty()) {
+      auto detailLabel = makeLabel(
+          detail, Style::fontSizeMini * scale,
+          colorSpecFromRole(selected ? ColorRole::OnPrimaryContainer : ColorRole::OnSurfaceVariant)
+      );
+      detailLabel->setMaxLines(1);
+      detailLabel->setEllipsize(TextEllipsize::End);
+      labels->addChild(std::move(detailLabel));
     }
     if (!item.enabled) {
       labels->addChild(makeLabel(
           "Disabled", Style::fontSizeMini * scale,
-          colorSpecFromRole(selected ? ColorRole::OnPrimary : ColorRole::Error)
+          colorSpecFromRole(selected ? ColorRole::OnPrimaryContainer : ColorRole::Error)
       ));
     }
     area->addChild(std::move(labels));
@@ -441,19 +506,35 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
 
   header.addChild(buildPageHero(
       "device-desktop", "Displays",
-      "Output configuration is written to the per-machine umbriel-outputs.toml as [output.<connector>] overrides. "
-      "Enable, mode, position, workspace inventory and minimum, scale, rotation, VRR, and advanced display "
-      "fields are available below.",
+      "Arrange your monitors, choose resolution and scale, and tune workspaces, refresh, and HDR. Changes are "
+      "saved as per-machine display overrides.",
       scale
   ));
 
   Flex* pillRow = addPillRow(header, scale);
   auto& expanded = expandedSections(Page::Displays, "arrangement");
   Flex* arrangement = addPageSection(*page, pillRow, "Arrangement", "arrangement", expanded, scale, true);
-  arrangement->addChild(makeLabel(
-      "Drag a display to update its logical position. Edges snap when they align with another display.",
+  auto arrangementSummary = ui::row({
+      .align = FlexAlign::Center,
+      .wrap = true,
+      .gap = Style::spaceSm * scale,
+      .fillWidth = true,
+  });
+  const std::size_t enabledOutputs = static_cast<std::size_t>(std::ranges::count_if(
+      m_state.outputs, [this](const umbriel::Output& output) {
+        return outputBool(output.name, "enabled", output.enabled);
+      }
+  ));
+  arrangementSummary->addChild(makeBadge(
+      std::format("{} of {} enabled", enabledOutputs, m_state.outputs.size()),
+      colorSpecFromRole(ColorRole::PrimaryContainer, 0.55F),
+      colorSpecFromRole(ColorRole::OnPrimaryContainer), scale
+  ));
+  arrangementSummary->addChild(makeLabel(
+      "Drag a display to move it. Edges snap when they align.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
+  arrangement->addChild(std::move(arrangementSummary));
   arrangement->addChild(buildDisplayArrangement(scale));
 
   if (m_state.outputs.empty()) {
@@ -511,6 +592,11 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         .wrap = true,
         .gap = Style::spaceXs * scale,
     });
+    headingTitle->addChild(ui::glyph({
+        .glyph = "device-desktop",
+        .glyphSize = Style::fontSizeTitle * scale,
+        .color = colorSpecFromRole(ColorRole::Primary),
+    }));
     headingTitle->addChild(makeLabel(
         output.name, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
     ));
@@ -554,6 +640,33 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     }
     card->addChild(std::move(heading));
 
+    Flex* rowsTarget = nullptr;
+    const auto addOutputGroup = [&](std::string_view title, std::string_view description) -> Flex* {
+      auto group = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = Style::spaceSm * scale,
+          .padding = Style::spaceSm * scale,
+          .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.18F),
+          .radius = Style::scaledRadiusMd(scale),
+          .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.26F),
+          .borderWidth = Style::borderWidth,
+      });
+      group->addChild(makeLabel(
+          title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+      ));
+      if (!description.empty()) {
+        group->addChild(makeLabel(
+            description, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+        ));
+      }
+      Flex* body = group.get();
+      card->addChild(std::move(group));
+      return body;
+    };
+    rowsTarget = addOutputGroup(
+        "Picture and position", "Resolution, scale, orientation, and placement on the desktop."
+    );
+
     const auto addRow = [&](std::string_view title, std::unique_ptr<Node> control) {
       auto row = ui::row({
           .align = FlexAlign::Center,
@@ -562,11 +675,11 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .fillWidth = true,
       });
       auto label = makeLabel(title, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant));
-      label->setMinWidth(92.0F * scale);
+      label->setMinWidth(104.0F * scale);
       row->addChild(std::move(label));
       control->setFlexGrow(1.0F);
       row->addChild(std::move(control));
-      card->addChild(std::move(row));
+      rowsTarget->addChild(std::move(row));
     };
 
     // Mode choices. Include the effective managed mode when it is a custom
@@ -586,7 +699,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     auto modeRow = ui::row({
         .align = FlexAlign::Center,
         .wrap = true,
-        .gap = Style::spaceXs * scale,
+        .gap = Style::spaceSm * scale,
     });
     std::optional<std::string> autoMaxMode;
     {
@@ -606,6 +719,27 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         }
       }
     }
+    std::size_t selectedMode = 0;
+    for (std::size_t i = 0; i < modes.size(); ++i) {
+      if (modes[i] == effectiveMode) {
+        selectedMode = i;
+        break;
+      }
+    }
+    modeRow->addChild(ui::select({
+        .options = modes,
+        .selectedIndex = selectedMode,
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .glyphSize = Style::fontSizeBody * scale,
+        .width = 230.0F * scale,
+        .height = Style::controlHeight * scale,
+        .onSelectionChanged = [this, name = output.name, modes](std::size_t index, std::string_view) {
+          if (index < modes.size()) {
+            setOutputString(name, "mode", modes[index]);
+          }
+        },
+    }));
     if (autoMaxMode.has_value()) {
       modeRow->addChild(ui::button({
           .text = "Auto max (" + *autoMaxMode + ")",
@@ -619,51 +753,39 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .onClick = [this, name = output.name, mode = *autoMaxMode]() { setOutputString(name, "mode", mode); },
       }));
     }
-    for (const std::string& mode : modes) {
-      modeRow->addChild(ui::button({
-          .text = mode,
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = mode == effectiveMode ? ButtonVariant::Primary : ButtonVariant::Default,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [this, name = output.name, mode]() { setOutputString(name, "mode", mode); },
-      }));
-    }
     addRow("Mode", std::move(modeRow));
 
     // Scale choices.
     const double effectiveScale = outputDouble(output.name, "scale", output.scale);
-    const std::vector<double> scales{0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0};
-    auto scaleRow = ui::row({
-        .align = FlexAlign::Center,
-        .wrap = true,
-        .gap = Style::spaceXs * scale,
-    });
-    bool scaleInPresets = false;
-    for (const double value : scales) {
-      if (std::abs(value - effectiveScale) < 0.001) {
-        scaleInPresets = true;
+    std::vector<double> scales{0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0};
+    if (std::ranges::none_of(scales, [effectiveScale](double value) {
+          return std::abs(value - effectiveScale) < 0.001;
+        })) {
+      scales.push_back(effectiveScale);
+      std::ranges::sort(scales);
+    }
+    std::vector<std::string> scaleOptions;
+    std::size_t selectedScale = 0;
+    for (std::size_t i = 0; i < scales.size(); ++i) {
+      scaleOptions.push_back(formatScale(scales[i]));
+      if (std::abs(scales[i] - effectiveScale) < 0.001) {
+        selectedScale = i;
       }
-      scaleRow->addChild(ui::button({
-          .text = formatScale(value),
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = std::abs(value - effectiveScale) < 0.001 ? ButtonVariant::Primary : ButtonVariant::Default,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [this, name = output.name, value]() { setOutputDouble(name, "scale", value); },
-      }));
     }
-    if (!scaleInPresets) {
-      scaleRow->addChild(makeBadge(
-          formatScale(effectiveScale), colorSpecFromRole(ColorRole::Primary, 0.16F),
-          colorSpecFromRole(ColorRole::Primary), scale
-      ));
-    }
-    addRow("Scale", std::move(scaleRow));
+    addRow("Scale", ui::select({
+        .options = scaleOptions,
+        .selectedIndex = selectedScale,
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .glyphSize = Style::fontSizeBody * scale,
+        .width = 150.0F * scale,
+        .height = Style::controlHeight * scale,
+        .onSelectionChanged = [this, name = output.name, scales](std::size_t index, std::string_view) {
+          if (index < scales.size()) {
+            setOutputDouble(name, "scale", scales[index]);
+          }
+        },
+    }));
 
     // Transform choices.
     struct TransformChoice {
@@ -675,26 +797,30 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         {"flipped", "Flip"},  {"flipped-90", "F 90°"}, {"flipped-180", "F 180°"}, {"flipped-270", "F 270°"},
     };
     const std::string effectiveTransform = outputString(output.name, "transform").value_or(output.transform);
-    auto transformRow = ui::row({
-        .align = FlexAlign::Center,
-        .wrap = true,
-        .gap = Style::spaceXs * scale,
-    });
+    std::vector<std::string> transformOptions;
+    std::vector<std::string> transformValues;
+    std::size_t selectedTransform = 0;
     for (const TransformChoice& choice : kTransforms) {
-      transformRow->addChild(ui::button({
-          .text = std::string(choice.label),
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = choice.value == effectiveTransform ? ButtonVariant::Primary : ButtonVariant::Default,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [this, name = output.name, value = std::string(choice.value)]() {
-            setOutputString(name, "transform", value);
-          },
-      }));
+      transformValues.push_back(std::string(choice.value));
+      transformOptions.push_back(std::string(choice.label));
+      if (choice.value == effectiveTransform) {
+        selectedTransform = transformOptions.size() - 1;
+      }
     }
-    addRow("Transform", std::move(transformRow));
+    addRow("Rotation", ui::select({
+        .options = transformOptions,
+        .selectedIndex = selectedTransform,
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .glyphSize = Style::fontSizeBody * scale,
+        .width = 150.0F * scale,
+        .height = Style::controlHeight * scale,
+        .onSelectionChanged = [this, name = output.name, transformValues](std::size_t index, std::string_view) {
+          if (index < transformValues.size()) {
+            setOutputString(name, "transform", transformValues[index]);
+          }
+        },
+    }));
 
     // Position.
     const auto [positionX, positionY] = outputPosition(output);
@@ -735,6 +861,9 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     addRow("Position", std::move(positionRow));
 
     // Workspaces. Named lists are schema-valid but left for file management.
+    rowsTarget = addOutputGroup(
+        "Workspaces", "Choose how this display manages its workspaces and how many stay available."
+    );
     const toml::node* workspacesNode = m_outputsStore.get(outputPath(output.name, "workspaces"));
     const toml::array* namedWorkspaces = workspacesNode != nullptr ? workspacesNode->as_array() : nullptr;
     const std::optional<int> fixedWorkspaceCount = outputInt(output.name, "workspaces");
@@ -843,6 +972,14 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
       }));
       addRow("Min workspaces", std::move(minWorkspacesRow));
     }
+
+    // Refresh and advanced options.
+    rowsTarget = addOutputGroup(
+        m_showAdvanced ? "Refresh and advanced" : "Refresh",
+        m_showAdvanced
+            ? "Variable refresh, HDR, bit depth, direct scanout, tearing, and startup focus."
+            : "Variable refresh rate for this display."
+    );
 
     // VRR policy.
     std::vector<std::string> vrrValues = {"disabled", "always", "fullscreen", "fullscreen_any"};
@@ -968,7 +1105,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .scale = scale,
           .onChange = [this, name = output.name](bool value) { setOutputBool(name, "focus_at_startup", value); },
       }));
-      addRow("Advanced", std::move(advancedToggles));
+      addRow("Options", std::move(advancedToggles));
 
       const auto addSchemaOutput = [&](std::string_view key) {
         const std::string placeholder = std::format("output.<name>.{}", key);
