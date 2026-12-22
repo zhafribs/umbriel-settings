@@ -243,7 +243,7 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
 
     const float previewWidth = responsiveContentWidth(m_sceneWidth, scale);
     const float baseWidth = previewWidth / scale;
-    const float baseHeight = std::clamp(baseWidth * modelHeight / modelWidth, 240.0F, 620.0F);
+    const float baseHeight = std::clamp(baseWidth * modelHeight / modelWidth, 240.0F, 900.0F);
     const float previewHeight = baseHeight * scale;
     const float previewPadding = 22.0F * scale;
     const float modelScale = std::min(

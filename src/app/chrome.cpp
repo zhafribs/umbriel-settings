@@ -419,10 +419,9 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
       .fillHeight = true,
       .flexGrow = 1.0F,
       .onScrollChanged = [](float /*offset*/) {},
-      .configure = [scale](ScrollView& view) {
+      .configure = [](ScrollView& view) {
         view.clearFill();
         view.clearBorder();
-        view.setMaxWidth(kContentMaxWidth * scale);
       },
   });
 
@@ -435,7 +434,6 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
   });
-  pageColumn->setMaxWidth(kContentMaxWidth * scale);
   content = static_cast<Flex*>(content->addChild(std::move(pageColumn)));
 
   // Pin the notice, hero, and section shortcut row above the scroll so the
@@ -449,7 +447,6 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
         .gap = Style::spaceMd * scale,
         .flexGrow = 1.0F,
     });
-    column->setMaxWidth(kContentMaxWidth * scale);
     header = static_cast<Flex*>(column->addChild(ui::column({
         .align = FlexAlign::Stretch,
         .gap = Style::spaceMd * scale,

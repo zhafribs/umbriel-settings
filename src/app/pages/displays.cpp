@@ -279,7 +279,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale, float
   const float modelWidth = items.empty() ? 1920.0F : std::max(1.0F, maxX - minX);
   const float modelHeight = items.empty() ? 1080.0F : std::max(1.0F, maxY - minY);
   const float baseWidth = canvasWidth / scale;
-  const float canvasHeight = std::clamp(baseWidth * modelHeight / modelWidth, 240.0F, 520.0F) * scale;
+  const float canvasHeight = std::clamp(baseWidth * modelHeight / modelWidth, 240.0F, 800.0F) * scale;
 
   auto canvas = ui::box({
       .fill = colorSpecFromRole(ColorRole::SurfaceContainer, 0.26F),

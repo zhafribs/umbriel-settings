@@ -62,11 +62,10 @@ namespace settings_ui {
   constexpr float kWindowMinWidth = 860.0F;
   constexpr float kWindowMinHeight = 520.0F;
   constexpr float kSidebarWidth = 200.0F;
-  constexpr float kContentMaxWidth = 1120.0F;
   constexpr float kCanvasPadding = 28.0F;
 
   [[nodiscard]] inline float responsiveContentWidth(float sceneWidth, float scale) {
-    return std::clamp(sceneWidth - 300.0F * scale, 420.0F * scale, 1080.0F * scale);
+    return std::max(420.0F * scale, sceneWidth - 300.0F * scale);
   }
   constexpr float kSnapDistance = 16.0F;
   constexpr std::string_view kInputScrollFactor = "input.touchpad.scroll_factor";
