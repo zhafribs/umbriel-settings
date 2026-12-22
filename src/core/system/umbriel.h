@@ -54,6 +54,29 @@ namespace umbriel {
     std::string options;
   };
 
+  enum class KeybindCategory {
+    Applications,
+    Noctalia,
+    Windows,
+    ColumnsAndTabs,
+    Workspaces,
+    Tools,
+    System,
+    Other,
+  };
+
+  struct KeybindCategoryInfo {
+    KeybindCategory category;
+    std::string_view title;
+    std::string_view glyph;
+  };
+
+  [[nodiscard]] const std::vector<KeybindCategoryInfo>& keybindCategories();
+  [[nodiscard]] KeybindCategory keybindCategory(const Keybind& keybind);
+  [[nodiscard]] std::string humanizeKeybindAction(std::string_view action);
+  [[nodiscard]] std::vector<std::string> humanizeKeybindOptions(std::string_view options);
+  [[nodiscard]] bool keybindChordLess(std::string_view lhs, std::string_view rhs);
+
   struct General {
     std::optional<std::string> modKey;
     bool xwayland = true;

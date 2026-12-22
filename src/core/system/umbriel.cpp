@@ -3,12 +3,14 @@
 #include "core/system/command.h"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <filesystem>
 #include <format>
 #include <string>
 #include <string_view>
 #include <toml++/toml.hpp>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -361,6 +363,383 @@ namespace umbriel {
       keybinds.clear();
     }
     return keybinds;
+  }
+
+  namespace {
+
+    std::string humanizeIdentifier(std::string_view value) {
+      std::string out;
+      bool capitalize = true;
+      for (const char raw : value) {
+        const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(raw)));
+        if (c == '-' || c == '_') {
+          if (!out.empty() && out.back() != ' ') {
+            out += ' ';
+          }
+          capitalize = true;
+          continue;
+        }
+        out += capitalize ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+        capitalize = false;
+      }
+      return trim(out);
+    }
+
+    std::string humanizeSpawn(std::string_view action) {
+      constexpr std::string_view kPrefix = "spawn ";
+      if (!action.starts_with(kPrefix)) {
+        return {};
+      }
+      const std::string_view command = action.substr(kPrefix.size());
+      static const std::unordered_map<std::string_view, std::string_view> kCommands{
+          {"firefox", "Open Firefox"},
+          {"discord", "Open Discord"},
+          {"kitty", "Open Kitty"},
+          {"kitty -e btop", "Open btop"},
+          {"luciole", "Open Luciole"},
+          {"bijiben", "Open Bijiben"},
+          {"gnome-calculator", "Open Calculator"},
+          {"gnome-text-editor --new-window", "Open Text Editor"},
+          {"umbriel-settings", "Open Umbriel Settings"},
+          {"mic-toggle", "Toggle microphone"},
+          {"color-pick", "Pick color from screen"},
+          {"qr-scan", "Scan QR code"},
+          {"songrec-grab", "Identify song"},
+          {"ocr-grab", "Copy text from screen"},
+          {"systemctl hibernate", "Hibernate"},
+      };
+      if (const auto found = kCommands.find(command); found != kCommands.end()) {
+        return std::string(found->second);
+      }
+      constexpr std::string_view kNoctaliaPrefix = "noctalia msg ";
+      if (command.starts_with(kNoctaliaPrefix)) {
+        const std::string_view msg = command.substr(kNoctaliaPrefix.size());
+        static const std::unordered_map<std::string_view, std::string_view> kNoctalia{
+            {"panel-toggle launcher", "Open app launcher"},
+            {"panel-toggle launcher /emo", "Open emoji picker"},
+            {"panel-toggle clipboard", "Open clipboard history"},
+            {"panel-toggle control-center", "Open control center"},
+            {"panel-toggle control-center notifications", "Open notifications"},
+            {"panel-toggle session", "Open power menu"},
+            {"panel-toggle wallpaper", "Open wallpaper picker"},
+            {"panel-toggle kenn/keybind-cheatsheet:cheatsheet", "Open keybind cheatsheet"},
+            {"settings-toggle", "Open Noctalia Settings"},
+            {"window-switcher hold", "Window switcher"},
+            {"window-switcher hold reverse", "Window switcher (reverse)"},
+            {"session lock", "Lock session"},
+            {"session lock-and-suspend", "Lock and suspend"},
+            {"screenshot-region", "Screenshot region"},
+            {"screenshot-fullscreen", "Screenshot fullscreen"},
+            {"screenshot-window", "Screenshot window"},
+            {"volume-down", "Volume down"},
+            {"volume-up", "Volume up"},
+            {"volume-mute", "Mute audio"},
+            {"brightness-down", "Brightness down"},
+            {"brightness-up", "Brightness up"},
+        };
+        if (const auto found = kNoctalia.find(msg); found != kNoctalia.end()) {
+          return std::string(found->second);
+        }
+        return "Noctalia: " + humanizeIdentifier(msg);
+      }
+      return "Run " + std::string(command);
+    }
+
+    int modifierRank(std::string_view token) {
+      if (token == "Mod" || token == "Super") {
+        return 0;
+      }
+      if (token == "Ctrl" || token == "Control") {
+        return 1;
+      }
+      if (token == "Alt") {
+        return 2;
+      }
+      if (token == "Shift") {
+        return 3;
+      }
+      return -1;
+    }
+
+    std::vector<std::string_view> splitChord(std::string_view chord) {
+      std::vector<std::string_view> tokens;
+      std::size_t start = 0;
+      while (start <= chord.size()) {
+        const std::size_t plus = chord.find('+', start);
+        const std::size_t end = plus == std::string_view::npos ? chord.size() : plus;
+        if (end > start) {
+          tokens.push_back(chord.substr(start, end - start));
+        }
+        if (plus == std::string_view::npos) {
+          break;
+        }
+        start = plus + 1;
+      }
+      return tokens;
+    }
+
+    struct ParsedChord {
+      std::vector<std::pair<int, std::string>> modifiers;
+      std::string key;
+    };
+
+    ParsedChord parseChord(std::string_view chord) {
+      ParsedChord parsed;
+      for (const std::string_view token : splitChord(chord)) {
+        if (const int rank = modifierRank(token); rank >= 0) {
+          std::string lower(token);
+          std::ranges::transform(lower, lower.begin(), [](unsigned char c) {
+            return static_cast<char>(std::tolower(c));
+          });
+          parsed.modifiers.emplace_back(rank, std::move(lower));
+        } else {
+          parsed.key = std::string(token);
+        }
+      }
+      std::ranges::sort(parsed.modifiers, [](const auto& lhs, const auto& rhs) {
+        return lhs.first != rhs.first ? lhs.first < rhs.first : lhs.second < rhs.second;
+      });
+      return parsed;
+    }
+
+    bool naturalKeyLess(std::string_view lhs, std::string_view rhs) {
+      std::size_t i = 0;
+      std::size_t j = 0;
+      while (i < lhs.size() && j < rhs.size()) {
+        const auto lowerAt = [](std::string_view value, std::size_t index) {
+          return static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(value[index])));
+        };
+        const bool leftDigit = std::isdigit(lowerAt(lhs, i)) != 0;
+        const bool rightDigit = std::isdigit(lowerAt(rhs, j)) != 0;
+        if (leftDigit && rightDigit) {
+          std::size_t iEnd = i;
+          std::size_t jEnd = j;
+          while (iEnd < lhs.size() && std::isdigit(static_cast<unsigned char>(lhs[iEnd]))) {
+            ++iEnd;
+          }
+          while (jEnd < rhs.size() && std::isdigit(static_cast<unsigned char>(rhs[jEnd]))) {
+            ++jEnd;
+          }
+          std::size_t iStart = i;
+          std::size_t jStart = j;
+          while (iStart + 1 < iEnd && lhs[iStart] == '0') {
+            ++iStart;
+          }
+          while (jStart + 1 < jEnd && rhs[jStart] == '0') {
+            ++jStart;
+          }
+          const std::size_t leftLength = iEnd - iStart;
+          const std::size_t rightLength = jEnd - jStart;
+          if (leftLength != rightLength) {
+            return leftLength < rightLength;
+          }
+          for (std::size_t offset = 0; offset < leftLength; ++offset) {
+            if (lhs[iStart + offset] != rhs[jStart + offset]) {
+              return lhs[iStart + offset] < rhs[jStart + offset];
+            }
+          }
+          i = iEnd;
+          j = jEnd;
+          continue;
+        }
+        const unsigned char leftChar = lowerAt(lhs, i);
+        const unsigned char rightChar = lowerAt(rhs, j);
+        if (leftChar != rightChar) {
+          return leftChar < rightChar;
+        }
+        ++i;
+        ++j;
+      }
+      return lhs.size() < rhs.size();
+    }
+
+  } // namespace
+
+  const std::vector<KeybindCategoryInfo>& keybindCategories() {
+    static const std::vector<KeybindCategoryInfo> kCategories{
+        {.category = KeybindCategory::Applications, .title = "Applications", .glyph = "apps"},
+        {.category = KeybindCategory::Noctalia, .title = "Noctalia", .glyph = "sparkles"},
+        {.category = KeybindCategory::Windows, .title = "Windows", .glyph = "window"},
+        {.category = KeybindCategory::ColumnsAndTabs, .title = "Columns & tabs", .glyph = "layout"},
+        {.category = KeybindCategory::Workspaces, .title = "Workspaces", .glyph = "device-desktop"},
+        {.category = KeybindCategory::Tools, .title = "Tools & screenshots", .glyph = "terminal-2"},
+        {.category = KeybindCategory::System, .title = "System & hardware", .glyph = "settings"},
+        {.category = KeybindCategory::Other, .title = "Other", .glyph = "command"},
+    };
+    return kCategories;
+  }
+
+  KeybindCategory keybindCategory(const Keybind& keybind) {
+    const std::string& action = keybind.action;
+    if (keybind.chord.starts_with("XF86") || action == "session-quit"
+        || action.starts_with("spawn systemctl ")
+        || action == "spawn noctalia msg session lock"
+        || action == "spawn noctalia msg session lock-and-suspend") {
+      return KeybindCategory::System;
+    }
+    if (action.find("screenshot") != std::string::npos || action == "spawn ocr-grab"
+        || action == "spawn qr-scan" || action == "spawn color-pick"
+        || action == "spawn songrec-grab" || action == "spawn mic-toggle") {
+      return KeybindCategory::Tools;
+    }
+    if (action.starts_with("spawn noctalia msg ")) {
+      return KeybindCategory::Noctalia;
+    }
+    if (action.starts_with("spawn ")) {
+      return KeybindCategory::Applications;
+    }
+    if (action.starts_with("column-") || action.starts_with("window-consume")
+        || action.find("primary-extent") != std::string::npos) {
+      return KeybindCategory::ColumnsAndTabs;
+    }
+    if (action.starts_with("workspace-") || action.starts_with("overview-")
+        || action.find("scratchpad") != std::string::npos) {
+      return KeybindCategory::Workspaces;
+    }
+    if (action.starts_with("window-")) {
+      return KeybindCategory::Windows;
+    }
+    return KeybindCategory::Other;
+  }
+
+  std::string humanizeKeybindAction(std::string_view action) {
+    if (const std::string spawn = humanizeSpawn(action); !spawn.empty()) {
+      return spawn;
+    }
+    static const std::unordered_map<std::string_view, std::string_view> kActions{
+        {"window-close", "Close window"},
+        {"window-kill", "Force close window"},
+        {"window-center", "Center floating window"},
+        {"window-toggle-maximize", "Toggle maximize"},
+        {"window-toggle-fullscreen", "Toggle fullscreen"},
+        {"window-toggle-floating", "Toggle floating"},
+        {"window-toggle-pinned", "Keep window on top"},
+        {"window-toggle-scratchpad", "Toggle window scratchpad"},
+        {"window-focus-left", "Focus window left"},
+        {"window-focus-right", "Focus window right"},
+        {"window-focus-up", "Focus window up"},
+        {"window-focus-down", "Focus window down"},
+        {"window-focus-last", "Focus previous window"},
+        {"window-focus-switch-floating", "Switch to floating window"},
+        {"window-move-left", "Move window left"},
+        {"window-move-right", "Move window right"},
+        {"window-move-up", "Move window up"},
+        {"window-move-down", "Move window down"},
+        {"window-move-to-workspace-next", "Move window to next workspace"},
+        {"window-move-to-workspace-previous", "Move window to previous workspace"},
+        {"window-swap-left", "Swap window left"},
+        {"window-swap-right", "Swap window right"},
+        {"window-consume-left", "Move window into column left"},
+        {"window-consume-right", "Move window into column right"},
+        {"window-consume-or-expel-left", "Consume or expel window left"},
+        {"window-consume-or-expel-right", "Consume or expel window right"},
+        {"window-cycle-primary-extent", "Cycle column width"},
+        {"window-cycle-primary-extent-back", "Cycle column width backward"},
+        {"column-focus-first", "Focus first column"},
+        {"column-focus-last", "Focus last column"},
+        {"column-focus-tab-next", "Next tab"},
+        {"column-focus-tab-previous", "Previous tab"},
+        {"column-move-left", "Move column left"},
+        {"column-move-right", "Move column right"},
+        {"column-move-to-first", "Move column to first"},
+        {"column-move-to-last", "Move column to last"},
+        {"column-move-tab-next", "Move tab next"},
+        {"column-move-tab-previous", "Move tab previous"},
+        {"column-move-to-workspace-next", "Move column to next workspace"},
+        {"column-move-to-workspace-previous", "Move column to previous workspace"},
+        {"column-toggle-tabbed", "Toggle tab group"},
+        {"workspace-next", "Next workspace"},
+        {"workspace-previous", "Previous workspace"},
+        {"workspace-focus-last", "Focus previous workspace"},
+        {"workspace-move-up", "Reorder workspace up"},
+        {"workspace-move-down", "Reorder workspace down"},
+        {"scratchpad-toggle", "Toggle scratchpad"},
+        {"overview-toggle", "Toggle overview"},
+        {"overview-open", "Open overview"},
+        {"session-quit", "Quit session"},
+    };
+    if (const auto found = kActions.find(action); found != kActions.end()) {
+      return std::string(found->second);
+    }
+    const auto suffixAfter = [&](std::string_view prefix) -> std::string_view {
+      return action.starts_with(prefix) ? action.substr(prefix.size()) : std::string_view{};
+    };
+    if (const std::string_view number = suffixAfter("workspace-switch "); !number.empty()) {
+      return std::string("Switch to workspace ") + std::string(number);
+    }
+    if (const std::string_view number = suffixAfter("window-move-to-workspace "); !number.empty()) {
+      return std::string("Move window to workspace ") + std::string(number);
+    }
+    if (const std::string_view number = suffixAfter("column-move-to-workspace "); !number.empty()) {
+      return std::string("Move column to workspace ") + std::string(number);
+    }
+    if (const std::string_view number = suffixAfter("column-focus-tab "); !number.empty()) {
+      return std::string("Focus tab ") + std::string(number);
+    }
+    if (action == "workspace-set-layout toggle scrolling dwindle master stacking") {
+      return "Cycle workspace layout";
+    }
+    if (const std::string_view layout = suffixAfter("workspace-set-layout "); !layout.empty()) {
+      return std::string("Use ") + std::string(layout) + " layout";
+    }
+    if (action.starts_with("window-modify-primary-extent ")) {
+      return action.find(" +") != std::string_view::npos ? "Widen column" : "Narrow column";
+    }
+    return humanizeIdentifier(action);
+  }
+
+  std::vector<std::string> humanizeKeybindOptions(std::string_view options) {
+    std::vector<std::string> result;
+    std::size_t start = 0;
+    while (start < options.size()) {
+      const std::size_t dot = options.find("·", start);
+      const std::size_t end = dot == std::string_view::npos ? options.size() : dot;
+      const std::string part = trim(std::string(options.substr(start, end - start)));
+      if (!part.empty()) {
+        const std::size_t equals = part.find('=');
+        if (equals == std::string::npos) {
+          result.push_back(part);
+        } else {
+          const std::string key = trim(part.substr(0, equals));
+          const std::string value = trim(part.substr(equals + 1));
+          if (key == "repeat") {
+            result.push_back(value == "false" ? "No repeat" : "Repeats");
+          } else if (key == "allow_when_locked") {
+            result.push_back(value == "true" ? "Works when locked" : "Blocked when locked");
+          } else if (key == "allow_when_inhibited") {
+            result.push_back(value == "true" ? "Works when inhibited" : "Blocked when inhibited");
+          } else if (key == "release") {
+            result.push_back(value == "true" ? "Triggers on release" : "Triggers on press");
+          } else if (key == "cooldown_ms") {
+            result.push_back("Cooldown " + value + " ms");
+          } else if (key == "submap") {
+            result.push_back("Submap: " + value);
+          } else {
+            result.push_back(humanizeIdentifier(key) + ": " + value);
+          }
+        }
+      }
+      if (dot == std::string_view::npos) {
+        break;
+      }
+      start = dot + 2;
+    }
+    return result;
+  }
+
+  bool keybindChordLess(std::string_view lhs, std::string_view rhs) {
+    const ParsedChord left = parseChord(lhs);
+    const ParsedChord right = parseChord(rhs);
+    if (left.modifiers.size() != right.modifiers.size()) {
+      return left.modifiers.size() < right.modifiers.size();
+    }
+    if (left.modifiers != right.modifiers) {
+      return left.modifiers < right.modifiers;
+    }
+    if (left.key != right.key) {
+      return naturalKeyLess(left.key, right.key);
+    }
+    return lhs < rhs;
   }
 
 } // namespace umbriel

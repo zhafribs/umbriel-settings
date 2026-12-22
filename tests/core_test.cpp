@@ -268,6 +268,79 @@ namespace {
     expect(umbriel::parseKeybindsJson(R"({"effective": {}})").empty(), "missing keybinds table is empty");
   }
 
+  void testKeybindDisplay() {
+    using umbriel::KeybindCategory;
+
+    expect(
+        umbriel::keybindCategory({"Mod+B", "spawn firefox", ""}) == KeybindCategory::Applications,
+        "app spawn is categorized under applications"
+    );
+    expect(
+        umbriel::keybindCategory({"Mod+V", "spawn noctalia msg panel-toggle clipboard", ""})
+            == KeybindCategory::Noctalia,
+        "Noctalia panel command is categorized under Noctalia"
+    );
+    expect(
+        umbriel::keybindCategory({"Mod+Shift+H", "spawn systemctl hibernate", ""}) == KeybindCategory::System,
+        "system command is categorized under system"
+    );
+    expect(
+        umbriel::keybindCategory({"Print", "spawn noctalia msg screenshot-region", ""}) == KeybindCategory::Tools,
+        "screenshot command is categorized under tools"
+    );
+    expect(
+        umbriel::keybindCategory({"Mod+Q", "window-close", ""}) == KeybindCategory::Windows,
+        "window command is categorized under windows"
+    );
+    expect(
+        umbriel::keybindCategory({"Mod+G", "column-toggle-tabbed", ""}) == KeybindCategory::ColumnsAndTabs,
+        "column command is categorized under columns and tabs"
+    );
+    expect(
+        umbriel::keybindCategory({"Mod+O", "overview-toggle", ""}) == KeybindCategory::Workspaces,
+        "overview command is categorized under workspaces"
+    );
+    expect(
+        umbriel::keybindCategory({"Mod+Alt+Space", "scratchpad-toggle", ""}) == KeybindCategory::Workspaces,
+        "scratchpad command is categorized under workspaces"
+    );
+    expect(
+        umbriel::keybindCategory({"XF86AudioMute", "spawn noctalia msg volume-mute", ""}) == KeybindCategory::System,
+        "hardware media key is categorized under system and hardware"
+    );
+
+    expect(
+        umbriel::humanizeKeybindAction("window-toggle-fullscreen") == "Toggle fullscreen",
+        "window action is humanized"
+    );
+    expect(
+        umbriel::humanizeKeybindAction("spawn noctalia msg panel-toggle launcher /emo")
+            == "Open emoji picker",
+        "Noctalia command is humanized"
+    );
+    expect(
+        umbriel::humanizeKeybindAction("workspace-switch 3") == "Switch to workspace 3",
+        "workspace number action is humanized"
+    );
+    expect(
+        umbriel::humanizeKeybindAction("spawn custom-tool --flag") == "Run custom-tool --flag",
+        "unknown spawn command falls back clearly"
+    );
+
+    const std::vector<std::string> options =
+        umbriel::humanizeKeybindOptions("allow_when_locked = true  ·  repeat = false");
+    expect(
+        options == std::vector<std::string>{"Works when locked", "No repeat"},
+        "keybind options are humanized"
+    );
+
+    expect(umbriel::keybindChordLess("Mod+B", "Mod+T"), "same modifiers sort by key");
+    expect(umbriel::keybindChordLess("Mod+Shift+1", "Mod+Shift+2"), "numbered chords sort naturally");
+    expect(umbriel::keybindChordLess("Mod+Shift+1", "Mod+Shift+Alt+1"), "fewer modifiers sort first");
+    expect(umbriel::keybindChordLess("Mod+T", "Mod+Ctrl+D"), "plain Mod chords sort before combos");
+    expect(umbriel::keybindChordLess("Mod+Shift+2", "Mod+Shift+10"), "key numbers sort numerically");
+  }
+
   void testApply(const std::filesystem::path& directory) {
     if (!command::exists("umbriel")) {
       std::cerr << "SKIP: apply test (umbriel is not on PATH)\n";
@@ -310,6 +383,7 @@ int main() {
   testBackupCollision(root);
   testNoctaliaPalette();
   testKeybindParsing();
+  testKeybindDisplay();
   testApplySplit(root);
   testApply(root);
 

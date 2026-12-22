@@ -1,10 +1,27 @@
 #include "app/window_internal.h"
 
+#include <algorithm>
 #include <format>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace settings_ui;
+
+namespace {
+
+  std::string joinOptionLabels(const std::vector<std::string>& labels) {
+    std::string joined;
+    for (const std::string& label : labels) {
+      if (!joined.empty()) {
+        joined += "  ·  ";
+      }
+      joined += label;
+    }
+    return joined;
+  }
+
+} // namespace
 
 std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
     Renderer& /*renderer*/, float scale, Flex& header
@@ -16,100 +33,253 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
 
   addGeneralNotice(header, scale);
   header.addChild(buildPageHero(
-      "command", "Keybinds", "Read-only list of the shortcuts Umbriel is currently using", scale
+      "command", "Keybinds",
+      "Read-only shortcut reference, grouped by category and sorted by keybind stroke", scale
   ));
 
-  auto notice = ui::column({
-      .align = FlexAlign::Stretch,
-      .gap = Style::spaceXs * scale,
-      .padding = Style::spaceMd * scale,
-      .fill = colorSpecFromRole(ColorRole::PrimaryContainer, 0.35F),
+  auto notice = ui::row({
+      .align = FlexAlign::Center,
+      .gap = Style::spaceSm * scale,
+      .paddingV = Style::spaceSm * scale,
+      .paddingH = Style::spaceMd * scale,
+      .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.32F),
       .radius = Style::scaledRadiusMd(scale),
-      .border = colorSpecFromRole(ColorRole::Primary, 0.3F),
+      .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.32F),
       .borderWidth = Style::borderWidth,
+      .fillWidth = true,
   });
-  notice->addChild(makeLabel(
-      "Managed outside this app", Style::fontSizeBody * scale,
-      colorSpecFromRole(ColorRole::OnPrimaryContainer), FontWeight::Bold
+  notice->addChild(ui::glyph({
+      .glyph = "command",
+      .glyphSize = Style::fontSizeTitle * scale,
+      .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+  }));
+  auto noticeText = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = 2.0F * scale,
+      .flexGrow = 1.0F,
+  });
+  noticeText->addChild(makeLabel(
+      "Read-only", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
   ));
-  notice->addChild(makeLabel(
+  noticeText->addChild(makeLabel(
       "Keybinds are owned by your configuration files. Change them there, then press Reload.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnPrimaryContainer)
+      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
+  notice->addChild(std::move(noticeText));
   page->addChild(std::move(notice));
 
-  Flex* pillRow = addPillRow(header, scale);
-  auto& expanded = expandedSections(Page::Keybinds, "keybinds");
-
-  std::vector<umbriel::Keybind> entries;
-  entries.reserve(m_state.keybinds.size());
-  for (const umbriel::Keybind& entry : m_state.keybinds) {
-    if (!m_searchQuery.empty()
-        && !StringUtils::containsInsensitive(entry.chord, m_searchQuery)
-        && !StringUtils::containsInsensitive(entry.action, m_searchQuery)
-        && !StringUtils::containsInsensitive(entry.options, m_searchQuery)) {
-      continue;
-    }
-    entries.push_back(entry);
-  }
-
-  const std::string title = m_state.keybindsLoaded
-      ? std::format("Effective keybinds ({})", entries.size())
-      : "Effective keybinds";
-  Flex* section = addPageSection(*page, pillRow, title, "keybinds", expanded, scale, true);
-
   if (!m_state.keybindsLoaded) {
-    section->addChild(makeLabel(
+    Flex* empty = addSection(*page, "Keybinds unavailable", scale);
+    empty->addChild(makeLabel(
         "Start Umbriel to read the effective keybindings, then press Reload.",
         Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
     return page;
   }
+
+  struct EntryView {
+    const umbriel::Keybind* source = nullptr;
+    std::string title;
+    std::vector<std::string> optionLabels;
+    std::string joinedOptions;
+    umbriel::KeybindCategory category = umbriel::KeybindCategory::Other;
+  };
+
+  const auto& categories = umbriel::keybindCategories();
+  std::vector<EntryView> entries;
+  entries.reserve(m_state.keybinds.size());
+  for (const umbriel::Keybind& entry : m_state.keybinds) {
+    EntryView view{
+        .source = &entry,
+        .title = umbriel::humanizeKeybindAction(entry.action),
+        .optionLabels = umbriel::humanizeKeybindOptions(entry.options),
+        .category = umbriel::keybindCategory(entry),
+    };
+    view.joinedOptions = joinOptionLabels(view.optionLabels);
+    if (!m_searchQuery.empty()) {
+      std::string_view categoryTitle;
+      for (const umbriel::KeybindCategoryInfo& info : categories) {
+        if (info.category == view.category) {
+          categoryTitle = info.title;
+          break;
+        }
+      }
+      if (!StringUtils::containsInsensitive(entry.chord, m_searchQuery)
+          && !StringUtils::containsInsensitive(entry.action, m_searchQuery)
+          && !StringUtils::containsInsensitive(entry.options, m_searchQuery)
+          && !StringUtils::containsInsensitive(view.title, m_searchQuery)
+          && !StringUtils::containsInsensitive(view.joinedOptions, m_searchQuery)
+          && !StringUtils::containsInsensitive(categoryTitle, m_searchQuery)) {
+        continue;
+      }
+    }
+    entries.push_back(std::move(view));
+  }
+
+  std::ranges::stable_sort(entries, [](const EntryView& lhs, const EntryView& rhs) {
+    return umbriel::keybindChordLess(lhs.source->chord, rhs.source->chord);
+  });
+
+  std::vector<std::vector<const EntryView*>> grouped(categories.size());
+  for (const EntryView& entry : entries) {
+    for (std::size_t i = 0; i < categories.size(); ++i) {
+      if (categories[i].category == entry.category) {
+        grouped[i].push_back(&entry);
+        break;
+      }
+    }
+  }
+  const std::size_t categoryCount =
+      static_cast<std::size_t>(std::ranges::count_if(grouped, [](const auto& group) { return !group.empty(); }));
+
+  auto summary = ui::row({
+      .align = FlexAlign::Center,
+      .wrap = true,
+      .gap = Style::spaceSm * scale,
+      .fillWidth = true,
+  });
+  summary->addChild(makeLabel(
+      std::format("Effective keybinds ({})", m_state.keybinds.size()), Style::fontSizeTitle * scale,
+      colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+  ));
+  if (!m_searchQuery.empty()) {
+    summary->addChild(makeBadge(
+        std::format("{} matching", entries.size()), colorSpecFromRole(ColorRole::Primary, 0.16F),
+        colorSpecFromRole(ColorRole::Primary), scale
+    ));
+    summary->addChild(ui::spacer());
+    summary->addChild(makeLabel(
+        "Search covers keybind, action, and options", Style::fontSizeCaption * scale,
+        colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+  } else {
+    summary->addChild(makeBadge(
+        std::format("{} categor{}", categoryCount, categoryCount == 1 ? "y" : "ies"),
+        colorSpecFromRole(ColorRole::Primary, 0.16F), colorSpecFromRole(ColorRole::Primary), scale
+    ));
+    summary->addChild(ui::spacer());
+    summary->addChild(makeLabel(
+        "Grouped by category · sorted by keybind stroke", Style::fontSizeCaption * scale,
+        colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+  }
+  page->addChild(std::move(summary));
+
   if (entries.empty()) {
-    section->addChild(makeLabel(
+    Flex* empty = addSection(*page, "No keybinds match", scale);
+    empty->addChild(makeLabel(
         "No keybinds match \"" + m_searchQuery + "\".",
         Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
     return page;
   }
 
-  for (const umbriel::Keybind& entry : entries) {
+  const auto makeChord = [&](std::string_view chord) {
     auto row = ui::row({
         .align = FlexAlign::Center,
-        .justify = FlexJustify::SpaceBetween,
-        .gap = Style::spaceMd * scale,
-        .paddingV = 4.0F * scale,
+        .wrap = true,
+        .gap = 4.0F * scale,
+        .minWidth = 190.0F * scale,
+        .maxWidth = 270.0F * scale,
+    });
+    bool first = true;
+    std::size_t start = 0;
+    while (start <= chord.size()) {
+      const std::size_t plus = chord.find('+', start);
+      const std::size_t end = plus == std::string_view::npos ? chord.size() : plus;
+      const std::string_view token = chord.substr(start, end - start);
+      if (!token.empty()) {
+        if (!first) {
+          row->addChild(makeLabel(
+              "+", Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+          ));
+        }
+        row->addChild(makeBadge(
+            token, colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.7F),
+            colorSpecFromRole(ColorRole::OnSurface), scale
+        ));
+        first = false;
+      }
+      if (plus == std::string_view::npos) {
+        break;
+      }
+      start = plus + 1;
+    }
+    return row;
+  };
+
+  for (std::size_t index = 0; index < categories.size(); ++index) {
+    const std::vector<const EntryView*>& group = grouped[index];
+    if (group.empty()) {
+      continue;
+    }
+    const umbriel::KeybindCategoryInfo& info = categories[index];
+    auto card = ui::column({
+        .align = FlexAlign::Stretch,
+        .gap = Style::spaceXs * scale,
+        .fillWidth = true,
+        .configure =
+            [scale](Flex& flex) {
+              flex.setCardStyle(scale, 0.4F);
+              flex.setPadding(Style::spaceSm * scale, Style::spaceMd * scale);
+            },
+    });
+    auto cardHeader = ui::row({
+        .align = FlexAlign::Center,
+        .wrap = true,
+        .gap = Style::spaceSm * scale,
+        .paddingV = Style::spaceXs * scale,
         .fillWidth = true,
     });
+    cardHeader->addChild(ui::glyph({
+        .glyph = std::string(info.glyph),
+        .glyphSize = Style::fontSizeTitle * scale,
+        .color = colorSpecFromRole(ColorRole::Primary),
+    }));
+    cardHeader->addChild(makeLabel(
+        info.title, Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+    ));
+    cardHeader->addChild(makeBadge(
+        std::format("{} shortcut{}", group.size(), group.size() == 1 ? "" : "s"),
+        colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.55F),
+        colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
+    ));
+    card->addChild(std::move(cardHeader));
 
-    auto chord = makeLabel(
-        entry.chord, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Primary), FontWeight::Bold
-    );
-    chord->setMinWidth(180.0F * scale);
-    chord->setMaxLines(2);
-    row->addChild(std::move(chord));
+    for (const EntryView* entry : group) {
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .wrap = true,
+          .gap = Style::spaceMd * scale,
+          .paddingV = 6.0F * scale,
+          .fillWidth = true,
+      });
+      row->addChild(makeChord(entry->source->chord));
 
-    auto copy = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = 2.0F * scale,
-        .flexGrow = 1.0F,
-    });
-    auto action = makeLabel(
-        entry.action, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface)
-    );
-    action->setMaxLines(3);
-    action->setEllipsize(TextEllipsize::End);
-    copy->addChild(std::move(action));
-    if (!entry.options.empty()) {
-      copy->addChild(ui::label({
-          .text = entry.options,
-          .fontSize = Style::fontSizeMini * scale,
-          .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
-          .maxLines = 2,
-      }));
+      auto copy = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = 2.0F * scale,
+          .flexGrow = 1.0F,
+      });
+      auto action = makeLabel(
+          entry->title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::SemiBold
+      );
+      action->setMaxLines(2);
+      action->setEllipsize(TextEllipsize::End);
+      action->setTooltip(entry->source->action);
+      copy->addChild(std::move(action));
+      if (!entry->joinedOptions.empty()) {
+        copy->addChild(ui::label({
+            .text = entry->joinedOptions,
+            .fontSize = Style::fontSizeMini * scale,
+            .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+            .maxLines = 2,
+        }));
+      }
+      row->addChild(std::move(copy));
+      card->addChild(std::move(row));
     }
-    row->addChild(std::move(copy));
-    section->addChild(std::move(row));
+    page->addChild(std::move(card));
   }
 
   return page;
