@@ -21,16 +21,19 @@ std::unique_ptr<Node> SettingsWindow::buildOverview(float scale, Flex& header) {
       m_state.compositorRunning ? (m_state.version.empty() ? "Umbriel" : m_state.version) : "Not detected",
       scale
   );
-  addStatusRow(*environment, "Configuration", m_state.configPath.string(), scale, true);
+  addStatusRow(*environment, "Base config", m_state.configPath.string(), scale, true);
   addStatusRow(
-      *environment, "Managed file",
+      *environment, "Override file",
       m_state.managedExists ? m_state.managedPath.string() : "Not created yet",
       scale, true
   );
   addStatusRow(
-      *environment, "Optional include",
+      *environment, "Override include",
       m_state.includePresent ? "Present in config.toml" : "Added on first Apply",
       scale
+  );
+  addStatusRow(
+      *environment, "Editing model", "Sparse overrides; the base config is never rewritten", scale
   );
 
   std::string outputs;

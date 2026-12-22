@@ -12,6 +12,7 @@ The persistence model is intentionally narrow:
 - Backups are stored under `$XDG_STATE_HOME/umbriel-settings/backups/`.
 - Removing the include line and the managed file cleanly uninstalls the config contribution.
 - Icons and default applications use the standard XDG/GTK/Qt locations, not Umbriel TOML. Cursors also write Umbriel's `[input.cursor]` because the compositor owns the live cursor.
+- Keybinds are read-only in this app and come from `umbriel config dump`; they are never added to the managed override files.
 
 ## Files and precedence
 

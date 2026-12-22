@@ -64,6 +64,7 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
       : m_activePage == Page::Cursors                             ? "Search cursor themes…"
       : m_activePage == Page::HotCorners                          ? "Search hot corners…"
       : m_activePage == Page::DefaultApps                         ? "Search default apps…"
+      : m_activePage == Page::Keybinds                           ? "Search keybinds…"
       : m_activePage == Page::Advanced                            ? "Search all settings…"
                                                                   : "Search pages…";
   filters->addChild(ui::input({
@@ -209,10 +210,28 @@ std::unique_ptr<Node> SettingsWindow::buildSidebar(float scale) {
 
   const bool filteringContent = isContentSearchPage(m_activePage) && !m_searchQuery.empty();
   std::size_t visible = 0;
+  std::string_view currentGroup;
   for (const Page page : allPages()) {
     const PageInfo& info = pageInfo(page);
     if (!filteringContent && !pageMatchesSearch(info)) {
       continue;
+    }
+    const std::string_view group = pageGroup(page);
+    if (!group.empty() && group != currentGroup) {
+      currentGroup = group;
+      auto groupRow = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceXs * scale,
+          .paddingV = 4.0F * scale,
+          .paddingH = 10.0F * scale,
+          .fillWidth = true,
+      });
+      auto groupLabel = makeLabel(
+          group, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant), FontWeight::Bold
+      );
+      groupLabel->setFlexGrow(1.0F);
+      groupRow->addChild(std::move(groupLabel));
+      nav->addChild(std::move(groupRow));
     }
     ++visible;
     const bool selected = (m_searchQuery.empty() || filteringContent) && m_activePage == page;
@@ -448,6 +467,9 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
     case Page::Input:
       content->addChild(buildInputPage(renderer, scale, *header));
       break;
+    case Page::Keybinds:
+      content->addChild(buildKeybindsPage(renderer, scale, *header));
+      break;
     case Page::Layout:
       content->addChild(buildLayoutPage(renderer, scale, *header));
       break;
@@ -505,6 +527,7 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
     case Page::Cursors:
     case Page::DefaultApps:
     case Page::Advanced:
+    case Page::Keybinds:
     case Page::Count:
       break;
     }

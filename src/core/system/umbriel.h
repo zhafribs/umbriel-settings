@@ -48,6 +48,12 @@ namespace umbriel {
     int size = 24;
   };
 
+  struct Keybind {
+    std::string chord;
+    std::string action;
+    std::string options;
+  };
+
   struct General {
     std::optional<std::string> modKey;
     bool xwayland = true;
@@ -76,6 +82,8 @@ namespace umbriel {
     std::optional<Colors> colors;
     std::optional<General> general;
     std::optional<Cursor> cursor;
+    std::vector<Keybind> keybinds;
+    bool keybindsLoaded = false;
   };
 
   [[nodiscard]] std::filesystem::path configDirectory();
@@ -86,6 +94,7 @@ namespace umbriel {
   [[nodiscard]] constexpr std::string_view managedOutputsFileName() { return "umbriel-outputs.toml"; }
 
   [[nodiscard]] State query(const std::filesystem::path& configPath);
+  [[nodiscard]] std::vector<Keybind> parseKeybindsJson(std::string_view json);
   [[nodiscard]] bool includePresent(const std::filesystem::path& configPath, std::string_view fileName);
   [[nodiscard]] std::string formatOutputMode(int width, int height, int refreshMhz);
 

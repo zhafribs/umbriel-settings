@@ -11,7 +11,7 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 > is managed outside the app (for example by Nix), keep keybinds in the owning
 > config file instead of the GUI override layer.
 
-**Version 0.2.0.** Settings pages: General, Appearance, Animations, Input, Layout & Workspaces, Window Rules, Advanced, Hot Corners, Autostart, Displays, Icons, Cursors, and Default Apps.
+**Version 0.2.0.** Settings pages: Overview, General, Displays, Autostart, Hot Corners, Appearance, Animations, Icons, Cursors, Input, Keybinds, Layout & Workspaces, Window Rules, Default Apps, and Advanced.
 
 ## Quick start
 
@@ -42,6 +42,9 @@ umbriel-settings
 
 Tests need `-Dtests=enabled` (`meson setup build -Dtests=enabled`); the Nix
 package keeps tests disabled.
+
+- Read-only Keybinds page for the effective bindings from `umbriel config dump`.
+- Schema-driven settings pages remain targeted at the live Umbriel 1.1 schema.
 
 ## Repository map
 

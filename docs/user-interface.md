@@ -7,10 +7,17 @@ and section shortcuts stay pinned above the content.
 ## Search
 
 - Content-search pages filter their own rows and cards; their search placeholder
-  names the page, such as `Search hot corners…`.
+  names the page, such as `Search hot corners…`. Keybinds uses the same search
+  to filter the effective chord, action, and options.
 - Other pages use `Search pages…` and filter the sidebar page list.
 - Search text and caret position are preserved across rebuilds. IME preedit
   composition is not preserved.
+
+## Sidebar
+
+Pages are grouped so related settings sit together: Overview first, then
+Desktop, Appearance, Input, Windows, and System. Group headings disappear when
+a page filter leaves the group empty.
 
 ## Header and filters
 

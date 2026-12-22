@@ -43,6 +43,12 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
       .description = "Keyboard, mouse, touchpad, cursor",
       .keywords = "input keyboard mouse touchpad trackpad cursor pointer",
   };
+  static constexpr PageInfo kKeybinds{
+      .title = "Keybinds",
+      .glyph = "command",
+      .description = "Read-only view of the effective keybindings",
+      .keywords = "keybinds keys shortcuts bindings chords read-only nix",
+  };
   static constexpr PageInfo kLayout{
       .title = "Layout & Workspaces",
       .glyph = "layout",
@@ -109,6 +115,8 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
     return kDisplays;
   case Page::Input:
     return kInput;
+  case Page::Keybinds:
+    return kKeybinds;
   case Page::Layout:
     return kLayout;
   case Page::WindowRules:
@@ -131,20 +139,50 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
   return kOverview;
 }
 
-const std::array<SettingsWindow::Page, 14>& SettingsWindow::allPages() {
+std::string_view SettingsWindow::pageGroup(Page page) {
+  switch (page) {
+  case Page::Overview:
+    return {};
+  case Page::General:
+  case Page::Displays:
+  case Page::Autostart:
+  case Page::HotCorners:
+    return "Desktop";
+  case Page::Appearance:
+  case Page::Animations:
+  case Page::Icons:
+  case Page::Cursors:
+    return "Appearance";
+  case Page::Input:
+  case Page::Keybinds:
+    return "Input";
+  case Page::Layout:
+  case Page::WindowRules:
+    return "Windows";
+  case Page::DefaultApps:
+  case Page::Advanced:
+    return "System";
+  case Page::Count:
+    break;
+  }
+  return {};
+}
+
+const std::array<SettingsWindow::Page, 15>& SettingsWindow::allPages() {
   static constexpr auto kPages = std::to_array<Page>({
       Page::Overview,
       Page::General,
+      Page::Displays,
+      Page::Autostart,
+      Page::HotCorners,
       Page::Appearance,
       Page::Animations,
-      Page::Displays,
-      Page::Input,
-      Page::Layout,
-      Page::WindowRules,
-      Page::HotCorners,
-      Page::Autostart,
       Page::Icons,
       Page::Cursors,
+      Page::Input,
+      Page::Keybinds,
+      Page::Layout,
+      Page::WindowRules,
       Page::DefaultApps,
       Page::Advanced,
   });
@@ -175,6 +213,7 @@ bool SettingsWindow::isContentSearchPage(Page page) {
   case Page::Cursors:
   case Page::DefaultApps:
   case Page::Advanced:
+  case Page::Keybinds:
     return true;
   case Page::Overview:
   case Page::General:

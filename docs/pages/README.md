@@ -3,6 +3,7 @@
 - [General page](general.md)
 - [Appearance page](appearance.md)
 - [Input page](input.md)
+- [Keybinds page](keybinds.md)
 - [Layout & Workspaces page](layout.md)
 - [Window Rules page](window-rules.md)
 - [Advanced page](advanced.md)

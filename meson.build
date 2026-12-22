@@ -53,6 +53,7 @@ app_sources = files(
   'src/app/pages/appearance.cpp',
   'src/app/pages/animations.cpp',
   'src/app/pages/input.cpp',
+  'src/app/pages/keybinds.cpp',
   'src/app/pages/layout.cpp',
   'src/app/pages/window_rules.cpp',
   'src/app/pages/hot_corners.cpp',

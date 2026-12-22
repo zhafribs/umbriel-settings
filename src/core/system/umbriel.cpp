@@ -93,6 +93,13 @@ namespace {
     }
   }
 
+  std::string jsonScalarText(const nlohmann::json& value) {
+    if (value.is_string()) {
+      return value.get<std::string>();
+    }
+    return value.dump();
+  }
+
   std::string formatRefresh(int refreshMhz) {
     if (refreshMhz <= 0) {
       return {};
@@ -301,7 +308,59 @@ namespace umbriel {
       }
     }
 
+    if (state.compositorRunning) {
+      const command::Result dumpResult = command::run({"umbriel", "config", "dump"});
+      if (dumpResult.ok() && !dumpResult.out.empty()) {
+        state.keybinds = parseKeybindsJson(dumpResult.out);
+        state.keybindsLoaded = true;
+      }
+    }
+
     return state;
+  }
+
+  std::vector<Keybind> parseKeybindsJson(std::string_view json) {
+    std::vector<Keybind> keybinds;
+    try {
+      const nlohmann::json document = nlohmann::json::parse(json);
+      const auto effective = document.find("effective");
+      if (effective == document.end() || !effective->is_object()) {
+        return keybinds;
+      }
+      const auto table = effective->find("keybinds");
+      if (table == effective->end() || !table->is_object()) {
+        return keybinds;
+      }
+      keybinds.reserve(table->size());
+      for (const auto& [chord, value] : table->items()) {
+        Keybind entry;
+        entry.chord = chord;
+        if (value.is_string()) {
+          entry.action = value.get<std::string>();
+        } else if (value.is_object()) {
+          if (const auto action = value.find("action"); action != value.end()) {
+            entry.action = jsonScalarText(*action);
+          } else {
+            entry.action = value.dump();
+          }
+          for (const auto& [key, option] : value.items()) {
+            if (key == "action" || option.is_null()) {
+              continue;
+            }
+            if (!entry.options.empty()) {
+              entry.options += "  ·  ";
+            }
+            entry.options += key + " = " + jsonScalarText(option);
+          }
+        } else {
+          entry.action = jsonScalarText(value);
+        }
+        keybinds.push_back(std::move(entry));
+      }
+    } catch (const nlohmann::json::exception&) {
+      keybinds.clear();
+    }
+    return keybinds;
   }
 
 } // namespace umbriel

@@ -76,6 +76,7 @@ private:
     Animations,
     Displays,
     Input,
+    Keybinds,
     Layout,
     WindowRules,
     HotCorners,
@@ -96,7 +97,8 @@ private:
   };
 
   [[nodiscard]] static const PageInfo& pageInfo(Page page);
-  [[nodiscard]] static const std::array<Page, 14>& allPages();
+  [[nodiscard]] static std::string_view pageGroup(Page page);
+  [[nodiscard]] static const std::array<Page, 15>& allPages();
   [[nodiscard]] static Page pageFromId(std::string_view id);
   [[nodiscard]] static bool isContentSearchPage(Page page);
 
@@ -118,6 +120,7 @@ private:
   );
   [[nodiscard]] std::unique_ptr<Node> buildAnimationsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildInputPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildKeybindsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildLayoutPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRulesPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRuleEditor(float scale);

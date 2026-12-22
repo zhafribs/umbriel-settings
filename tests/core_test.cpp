@@ -4,6 +4,7 @@
 #include "core/storage/file_io.h"
 #include "core/storage/include_manager.h"
 #include "core/storage/settings_store.h"
+#include "core/system/umbriel.h"
 
 #include <cstdlib>
 #include <filesystem>
@@ -245,6 +246,28 @@ namespace {
     expect(!app::parseNoctaliaPalette("not json").has_value(), "invalid palette JSON is rejected");
   }
 
+  void testKeybindParsing() {
+    const std::vector<umbriel::Keybind> parsed = umbriel::parseKeybindsJson(R"({
+      "effective": {
+        "keybinds": {
+          "Mod+T": {"action": "spawn kitty", "repeat": false, "allow_when_inhibited": true},
+          "Mod+Q": "window-close"
+        }
+      }
+    })");
+    expect(parsed.size() == 2, "keybind parser keeps both entries");
+    if (parsed.size() == 2) {
+      expect(parsed[0].chord == "Mod+Q" && parsed[0].action == "window-close", "string keybind parses");
+      expect(parsed[1].chord == "Mod+T" && parsed[1].action == "spawn kitty", "object keybind action parses");
+      expect(
+          parsed[1].options == "allow_when_inhibited = true  ·  repeat = false",
+          "object keybind options parse"
+      );
+    }
+    expect(umbriel::parseKeybindsJson("not json").empty(), "invalid config dump is ignored");
+    expect(umbriel::parseKeybindsJson(R"({"effective": {}})").empty(), "missing keybinds table is empty");
+  }
+
   void testApply(const std::filesystem::path& directory) {
     if (!command::exists("umbriel")) {
       std::cerr << "SKIP: apply test (umbriel is not on PATH)\n";
@@ -286,6 +309,7 @@ int main() {
   testStore(root);
   testBackupCollision(root);
   testNoctaliaPalette();
+  testKeybindParsing();
   testApplySplit(root);
   testApply(root);
 
