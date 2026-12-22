@@ -20,6 +20,10 @@ namespace {
          {.label = "Outer border width", .unit = "px", .description = "Additional border around the whole window."}},
         {"appearance.corner_radius",
          {.label = "Corner radius", .unit = "px", .description = "Window corner rounding."}},
+        {"appearance.corner_shape",
+         {.label = "Corner shape", .unit = "",
+          .description = "Smooth eases corners out of straight edges; Circular uses plain circular arcs. "
+                         "Full-radius corners stay circular."}},
         {"appearance.drag_opacity",
          {.label = "Drag opacity", .unit = "", .description = "Opacity while a window is being dragged."}},
         {"appearance.opaque_fullscreen",
@@ -91,6 +95,10 @@ namespace {
           .description = "Hide the tab bar when only one tab is open."}},
         {"appearance.tab_bar.position",
          {.label = "Tab bar position", .unit = "", .description = "Where the tab bar is placed."}},
+        {"appearance.tab_bar.attach",
+         {.label = "Bar attachment", .unit = "",
+          .description = "How the bar meets its window: None keeps a gap, Joined meets the window border, "
+                         "Framed shares one border with the window."}},
         {"appearance.tab_bar.height",
          {.label = "Tab bar height", .unit = "px", .description = "Height of the tab bar."}},
         {"appearance.tab_bar.font",
@@ -718,8 +726,6 @@ namespace {
     }
 
     static const std::unordered_map<std::string, std::string> kExtra{
-        {"appearance.corner_shape", "Corner shape used for rounded window corners."},
-        {"appearance.tab_bar.attach", "Attach the tab bar to the window frame."},
         {"workspaces.skip_empty", "Skip empty workspaces when switching."},
         {"overview.switcher.colorize_icons", "Show colorized icons in the window switcher."},
         {"overview.switcher.current_workspace_only", "Show only windows on the current workspace."},
@@ -799,6 +805,7 @@ namespace schema_meta {
                 "appearance.border_width",
                 "appearance.outer_border_width",
                 "appearance.corner_radius",
+                "appearance.corner_shape",
                 "appearance.drag_opacity",
                 "appearance.opaque_fullscreen",
                 "appearance.prefer_no_csd",
@@ -856,6 +863,7 @@ namespace schema_meta {
                 "appearance.tab_bar.visible",
                 "appearance.tab_bar.hide_when_single",
                 "appearance.tab_bar.position",
+                "appearance.tab_bar.attach",
                 "appearance.tab_bar.height",
                 "appearance.tab_bar.font",
                 "appearance.tab_bar.title_format",

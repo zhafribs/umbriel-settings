@@ -1009,10 +1009,18 @@ namespace {
         expect(!meta.description.empty(), "appearance leaf has a description");
       }
     }
-    expect(paths.size() == 46, "appearance curated leaf count");
+    expect(paths.size() == 48, "appearance curated leaf count");
     expect(schema_meta::fieldMeta("appearance.border_width").unit == "px", "px unit");
     expect(schema_meta::fieldMeta("appearance.drag_opacity").unit.empty(), "factor unit");
     expect(schema_meta::fieldMeta("appearance.tab_bar.max_tabs").unit.empty(), "count unit");
+    expect(
+        schema_meta::fieldMeta("appearance.corner_shape").description.find("Circular") != std::string::npos,
+        "corner shape description explains circular corners"
+    );
+    expect(
+        schema_meta::fieldMeta("appearance.tab_bar.attach").description.find("Framed") != std::string::npos,
+        "bar attachment description explains framed mode"
+    );
 
     const schema_meta::FieldMeta fallback = schema_meta::fieldMeta("future.some_width");
     expect(fallback.label == "Some Width", "auto label");
