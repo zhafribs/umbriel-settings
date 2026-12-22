@@ -296,6 +296,7 @@ private:
   std::optional<nlohmann::json> m_workspaceRuleDraft;
   std::string m_workspaceRuleEditKey;
   std::string m_workspaceRuleError;
+  bool m_workspaceRuleExpanded = false;
   window_rules::State m_windowRules;
   std::string m_windowRulesError;
   std::optional<nlohmann::json> m_windowRuleDraft;

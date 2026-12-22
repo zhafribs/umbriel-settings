@@ -1190,7 +1190,12 @@ namespace {
         expect(!meta.description.empty(), "layout leaf has a description");
       }
     }
-    expect(paths.size() == 50, "layout curated leaf count");
+    expect(paths.size() == 59, "layout curated leaf count");
+    expect(schema_meta::fieldMeta("workspaces.skip_empty").label == "Skip empty", "skip empty label");
+    expect(
+        schema_meta::fieldMeta("overview.switcher.show_app_icon").label == "Show app icon",
+        "switcher setting label"
+    );
     expect(schema_meta::fieldMeta("layout.gap").unit == "px", "layout gap unit");
     expect(schema_meta::fieldMeta("layout.struts.left").unit == "px", "strut unit");
     expect(schema_meta::fieldMeta("layout.master.default_width_fraction").unit.empty(), "fraction unit");

@@ -1,5 +1,13 @@
 #include "app/window_internal.h"
 
+#include <charconv>
+#include <cmath>
+#include <cctype>
+#include <format>
+#include <string>
+#include <string_view>
+#include <vector>
+
 using namespace settings_ui;
 
 std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float scale, Flex& header) {
@@ -55,6 +63,7 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
 
   const std::string query = m_searchQuery;
   const bool searching = !query.empty();
+  const bool simple = m_schemaError.empty() && !searching && !m_showOverriddenOnly && !m_showAdvanced;
   std::set<std::string> curated;
   for (const schema_meta::Section& section : schema_meta::layoutSections()) {
     for (const std::string& path : section.paths) {
@@ -107,7 +116,35 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
     page->addChild(std::move(notice));
   }
 
-  if (!searching) {
+  if (m_showAdvanced && !searching && !m_showOverriddenOnly) {
+    auto advancedBar = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceSm * scale,
+        .fillWidth = true,
+    });
+    advancedBar->addChild(makeLabel(
+        "Showing all advanced layout settings", Style::fontSizeCaption * scale,
+        colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    advancedBar->addChild(ui::spacer());
+    advancedBar->addChild(ui::button({
+        .text = "Simple controls",
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Outline,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = [this]() {
+          m_showAdvanced = false;
+          m_contentScrollState.offset = 0.0F;
+          requestRebuild();
+        },
+    }));
+    page->addChild(std::move(advancedBar));
+  }
+
+  if (!searching && !simple) {
   Flex* runtime = addPageSection(
       *page, pillRow, "Runtime workspaces", "runtime-workspaces", expanded, scale, true
   );
@@ -324,22 +361,24 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
 
   std::size_t visibleRows = 0;
 
-  for (const schema_meta::Section& section : schema_meta::layoutSections()) {
-    Flex* body = nullptr;
-    for (const std::string& path : section.paths) {
-      const schema::Option* option = m_schema.find(path);
-      if (option == nullptr) {
-        continue;
+  if (!simple) {
+    for (const schema_meta::Section& section : schema_meta::layoutSections()) {
+      Flex* body = nullptr;
+      for (const std::string& path : section.paths) {
+        const schema::Option* option = m_schema.find(path);
+        if (option == nullptr) {
+          continue;
+        }
+        const schema_meta::FieldMeta meta = schema_meta::fieldMeta(path);
+        if (!matches(meta, *option)) {
+          continue;
+        }
+        if (body == nullptr) {
+          body = addPageSection(*page, pillRow, section.title, section.id, expanded, scale, !searching);
+        }
+        addRow(*body, *option, meta, resolveLayout(*option), "Default");
+        ++visibleRows;
       }
-      const schema_meta::FieldMeta meta = schema_meta::fieldMeta(path);
-      if (!matches(meta, *option)) {
-        continue;
-      }
-      if (body == nullptr) {
-        body = addPageSection(*page, pillRow, section.title, section.id, expanded, scale, !searching);
-      }
-      addRow(*body, *option, meta, resolveLayout(*option), "Default");
-      ++visibleRows;
     }
   }
 
@@ -357,13 +396,13 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
     std::string selector;
     const nlohmann::json* index = jsonField(rule, "index");
     if (index != nullptr && index->is_number_integer()) {
-      selector = "Index " + std::to_string(index->get<std::int64_t>());
+      selector = "Workspace " + std::to_string(index->get<std::int64_t>());
     } else {
       const nlohmann::json* name = jsonField(rule, "name");
       if (name != nullptr && name->is_string() && !name->get<std::string>().empty()) {
-        selector = "Name \"" + name->get<std::string>() + "\"";
+        selector = "Workspace \"" + name->get<std::string>() + "\"";
       } else {
-        selector = "No selector";
+        selector = "Workspace";
       }
     }
     return selector + " · " + ruleOutputLabel(rule);
@@ -374,28 +413,28 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
     if (layout != nullptr && layout->is_object()) {
       if (const nlohmann::json* mode = jsonField(*layout, "mode");
           mode != nullptr && mode->is_string()) {
-        parts.push_back("mode " + mode->get<std::string>());
+        parts.push_back("Mode: " + mode->get<std::string>());
       }
       if (const nlohmann::json* gap = jsonField(*layout, "gap");
           gap != nullptr && gap->is_number_integer()) {
-        parts.push_back("gap " + std::to_string(gap->get<int>()) + " px");
+        parts.push_back("Gap: " + std::to_string(gap->get<int>()) + " px");
       }
       const nlohmann::json* struts = jsonField(*layout, "struts");
       if (struts != nullptr && struts->is_object()) {
-        std::string summary = "struts";
+        std::string summary = "Struts:";
         const auto appendStrut = [&](std::string_view key, std::string_view label) {
           const nlohmann::json* value = jsonField(*struts, key);
           if (value != nullptr && value->is_number_integer()) {
             summary += " ";
             summary += label;
-            summary += std::to_string(value->get<int>());
+            summary += " " + std::to_string(value->get<int>());
           }
         };
         appendStrut("left", "L");
         appendStrut("right", "R");
         appendStrut("top", "T");
         appendStrut("bottom", "B");
-        if (summary != "struts") {
+        if (summary != "Struts:") {
           parts.push_back(summary);
         }
       }
@@ -413,10 +452,7 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
     return summary;
   };
 
-  {
-  Flex* rulesSection = addPageSection(
-      *page, pillRow, "Workspace rules", "workspace-rules", expanded, scale, !searching
-  );
+  const auto populateWorkspaceRules = [&](Flex* rulesSection) {
   if (!m_workspaceRulesError.empty()) {
     rulesSection->addChild(makeLabel(
         m_workspaceRulesError, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
@@ -480,6 +516,7 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
                 m_workspaceRuleDraft = rule;
                 m_workspaceRuleEditKey = key;
                 m_workspaceRuleError.clear();
+                m_workspaceRuleExpanded = false;
                 requestRebuild();
               },
       }));
@@ -567,6 +604,7 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
             m_workspaceRuleDraft = std::move(draft);
             m_workspaceRuleEditKey.clear();
             m_workspaceRuleError.clear();
+            m_workspaceRuleExpanded = false;
             requestRebuild();
           },
   }));
@@ -755,7 +793,11 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
         {.path = "workspace[].layout.new_exits_fullscreen", .key = "layout.new_exits_fullscreen"},
     }};
 
-    for (const RuleFieldSpec& spec : kRuleFields) {
+    for (std::size_t fieldIndex = 0; fieldIndex < kRuleFields.size(); ++fieldIndex) {
+      if (fieldIndex >= 2 && !m_showAdvanced && !m_workspaceRuleExpanded) {
+        continue;
+      }
+      const RuleFieldSpec& spec = kRuleFields[fieldIndex];
       const schema::Option* base = m_schema.find(spec.path);
       if (base == nullptr) {
         continue;
@@ -869,6 +911,35 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
       form->addChild(std::move(field));
     }
 
+    if (!m_showAdvanced) {
+      auto moreRow = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceSm * scale,
+          .fillWidth = true,
+      });
+      moreRow->addChild(ui::button({
+          .text = m_workspaceRuleExpanded ? "Fewer options" : "More options",
+          .glyph = m_workspaceRuleExpanded ? "chevron-up" : "chevron-down",
+          .fontSize = Style::fontSizeCaption * scale,
+          .glyphSize = Style::fontSizeCaption * scale,
+          .variant = ButtonVariant::Ghost,
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .onClick =
+              [this]() {
+                m_workspaceRuleExpanded = !m_workspaceRuleExpanded;
+                requestRebuild();
+              },
+      }));
+      moreRow->addChild(makeLabel(
+          m_workspaceRuleExpanded ? "Hiding extra rule fields" : "Struts, master width, dwindle and fullscreen exit",
+          Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      form->addChild(std::move(moreRow));
+    }
+
     if (!m_workspaceRuleError.empty()) {
       form->addChild(makeLabel(
           m_workspaceRuleError, Style::fontSizeCaption * scale,
@@ -895,6 +966,7 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
               m_workspaceRuleDraft.reset();
               m_workspaceRuleEditKey.clear();
               m_workspaceRuleError.clear();
+              m_workspaceRuleExpanded = false;
               requestRebuild();
             },
     }));
@@ -959,6 +1031,7 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
               m_workspaceRuleDraft.reset();
               m_workspaceRuleEditKey.clear();
               m_workspaceRuleError.clear();
+              m_workspaceRuleExpanded = false;
               m_applyNotice.clear();
               m_applyNoticeError = false;
               requestRebuild();
@@ -969,7 +1042,558 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
     rulesSection->addChild(std::move(form));
     rulesSection->addChild(ui::separator({}));
   }
+  };
 
+  struct OutputRowSpec {
+    std::string_view placeholder;
+    std::string_view key;
+  };
+  static constexpr std::array<OutputRowSpec, 4> kOutputRows{{
+      {.placeholder = "output.<name>.layout.mode", .key = "layout.mode"},
+      {.placeholder = "output.<name>.layout.scrolling.default_extent_fraction",
+       .key = "layout.scrolling.default_extent_fraction"},
+      {.placeholder = "output.<name>.workspace_axis", .key = "workspace_axis"},
+      {.placeholder = "output.<name>.cyclic_workspaces", .key = "cyclic_workspaces"},
+  }};
+  const auto addOutputLayoutRows = [&](Flex& body, const umbriel::Output& output) -> std::size_t {
+    std::size_t added = 0;
+    for (const OutputRowSpec& spec : kOutputRows) {
+      schema::Option option;
+      if (const schema::Option* base = m_schema.find(spec.placeholder); base != nullptr) {
+        option = *base;
+      }
+      option.path = "output." + output.name + "." + std::string(spec.key);
+      const schema_meta::FieldMeta meta = schema_meta::fieldMeta(spec.placeholder);
+      if (!matches(meta, option)) {
+        continue;
+      }
+      addRow(body, option, meta, resolveOutput(option), "Inherit");
+      ++added;
+    }
+    return added;
+  };
+
+  if (simple) {
+    const auto effectiveValue = [&](std::string_view path) -> std::optional<nlohmann::json> {
+      const schema::Option* option = m_schema.find(path);
+      if (option == nullptr) {
+        return std::nullopt;
+      }
+      const schema_values::Resolution resolution = resolveLayout(*option);
+      return resolution.hasValue ? std::optional<nlohmann::json>(resolution.value) : std::nullopt;
+    };
+    const auto buildControl = [&](const schema::Option& option, std::string_view defaultLabel = "Default") {
+      const schema_values::Resolution resolution = resolveLayout(option);
+      const schema_meta::FieldMeta meta = schema_meta::fieldMeta(option.path);
+      schema_form::Context context{
+          .option = option,
+          .value = resolution.hasValue ? &resolution.value : nullptr,
+          .hasValue = resolution.hasValue,
+          .managed = m_store.contains(option.path),
+          .enabled = controlsEnabled,
+          .scale = scale,
+          .unit = meta.unit,
+          .defaultLabel = std::string(defaultLabel),
+          .stage = [stageValue, path = option.path](const nlohmann::json& value) { stageValue(path, value); },
+          .clear =
+              [this, clearNotice, path = option.path]() {
+                (void)m_store.remove(path);
+                clearNotice();
+                requestRebuild();
+              },
+      };
+      return schema_form::buildControl(context);
+    };
+    const auto optionControl = [&](std::string_view path, std::string_view defaultLabel = "Default") {
+      const schema::Option* option = m_schema.find(path);
+      return option == nullptr ? std::unique_ptr<Node>{} : buildControl(*option, defaultLabel);
+    };
+    const auto addSimpleRow = [&](Flex& parent, std::string_view title, std::string_view description,
+                                  auto&&... controls) {
+      auto actions = ui::row({
+          .align = FlexAlign::Center,
+          .wrap = true,
+          .gap = Style::spaceSm * scale,
+      });
+      const auto addControl = [&](auto&& control) {
+        if (control != nullptr) {
+          actions->addChild(std::move(control));
+        }
+      };
+      (addControl(std::move(controls)), ...);
+      if (actions->children().empty()) {
+        return;
+      }
+      auto copy = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = 2.0F * scale,
+          .minWidth = 220.0F * scale,
+          .flexGrow = 1.0F,
+      });
+      copy->addChild(makeLabel(
+          title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+      ));
+      copy->addChild(ui::label({
+          .text = std::string(description),
+          .fontSize = Style::fontSizeCaption * scale,
+          .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+          .maxLines = 3,
+      }));
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .justify = FlexJustify::SpaceBetween,
+          .wrap = true,
+          .gap = Style::spaceSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .fillWidth = true,
+      });
+      row->addChild(std::move(copy));
+      row->addChild(std::move(actions));
+      parent.addChild(std::move(row));
+    };
+    const auto addOptionSimpleRow = [&](Flex& parent, std::string_view path, std::string_view title,
+                                        std::string_view description, std::string_view defaultLabel = "Default") {
+      if (const schema::Option* option = m_schema.find(path)) {
+        addSimpleRow(parent, title, description, buildControl(*option, defaultLabel));
+      }
+    };
+
+    const auto layoutModeHint = [](std::string_view mode) -> std::string_view {
+      if (mode == "dwindle") {
+        return "Each new window splits the focused area in half.";
+      }
+      if (mode == "master") {
+        return "One main area with the remaining windows stacked beside it.";
+      }
+      if (mode == "stacking") {
+        return "Windows overlap freely like a regular desktop.";
+      }
+      return "Columns in a horizontal strip; windows stack vertically inside each column.";
+    };
+    std::string currentMode = "scrolling";
+    if (const schema::Option* modeOption = m_schema.find("layout.mode");
+        modeOption != nullptr && modeOption->hasDefault && modeOption->defaultValue.is_string()) {
+      currentMode = modeOption->defaultValue.get<std::string>();
+    }
+    if (const std::optional<nlohmann::json> value = effectiveValue("layout.mode");
+        value.has_value() && value->is_string()) {
+      currentMode = value->get<std::string>();
+    }
+
+    const auto formatExtentPresets = [](const std::vector<double>& fractions) {
+      const auto trimNumber = [](std::string text) {
+        while (!text.empty() && text.back() == '0') {
+          text.pop_back();
+        }
+        if (!text.empty() && text.back() == '.') {
+          text.pop_back();
+        }
+        return text;
+      };
+      std::string text;
+      for (const double fraction : fractions) {
+        if (!text.empty()) {
+          text += ", ";
+        }
+        double percent = fraction * 100.0;
+        const double rounded = std::round(percent);
+        if (std::abs(percent - rounded) < 0.5) {
+          percent = rounded;
+        }
+        text += trimNumber(std::format("{:.2F}", percent)) + "%";
+      }
+      return text;
+    };
+    std::vector<double> extentFractions;
+    if (const std::optional<nlohmann::json> value = effectiveValue("layout.extent_presets");
+        value.has_value() && value->is_array()) {
+      for (const nlohmann::json& item : *value) {
+        if (item.is_number()) {
+          extentFractions.push_back(item.get<double>());
+        }
+      }
+    }
+    if (extentFractions.empty()) {
+      if (const schema::Option* option = m_schema.find("layout.extent_presets");
+          option != nullptr && option->hasDefault && option->defaultValue.is_array()) {
+        for (const nlohmann::json& item : option->defaultValue) {
+          if (item.is_number()) {
+            extentFractions.push_back(item.get<double>());
+          }
+        }
+      }
+    }
+    const auto parseExtentPresets = [](std::string_view text, std::vector<double>& fractions) {
+      fractions.clear();
+      std::size_t index = 0;
+      while (index < text.size()) {
+        while (index < text.size()
+               && (std::isspace(static_cast<unsigned char>(text[index])) || text[index] == ','
+                   || text[index] == ';')) {
+          ++index;
+        }
+        if (index >= text.size()) {
+          break;
+        }
+        const std::size_t start = index;
+        while (index < text.size() && !std::isspace(static_cast<unsigned char>(text[index]))
+               && text[index] != ',' && text[index] != ';') {
+          ++index;
+        }
+        std::string token(text.substr(start, index - start));
+        if (token.ends_with('%')) {
+          token.pop_back();
+        }
+        double percent = 0.0;
+        const auto [end, error] = std::from_chars(token.data(), token.data() + token.size(), percent);
+        if (error != std::errc{} || end != token.data() + token.size() || !std::isfinite(percent)) {
+          return false;
+        }
+        const double fraction = percent / 100.0;
+        if (fraction < 0.1 - 1e-9 || fraction > 4.0 + 1e-9) {
+          return false;
+        }
+        fractions.push_back(fraction);
+      }
+      return !fractions.empty();
+    };
+
+    Node* layoutCardNode = nullptr;
+    Flex* layoutCard = addSection(*page, "Layout", scale, &layoutCardNode);
+    addJumpPill(pillRow, "Layout", layoutCardNode, scale);
+    if (const schema::Option* modeOption = m_schema.find("layout.mode")) {
+      addSimpleRow(*layoutCard, "Layout mode", layoutModeHint(currentMode), buildControl(*modeOption));
+    }
+    addOptionSimpleRow(*layoutCard, "layout.gap", "Gap", "Space between tiled windows.");
+    addOptionSimpleRow(
+        *layoutCard, "layout.client_maximize", "Client maximize",
+        "How windows that request maximize are arranged."
+    );
+    auto extentInput = ui::input({
+        .value = formatExtentPresets(extentFractions),
+        .placeholder = std::string("33%, 50%, 67%"),
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .horizontalPadding = Style::spaceSm * scale,
+        .clearButtonEnabled = false,
+        .invalid = false,
+        .enabled = controlsEnabled,
+        .width = 220.0F * scale,
+        .height = Style::controlHeight * scale,
+        .onSubmit =
+            [this, parseExtentPresets, stageValue](const std::string& text) {
+              std::vector<double> parsed;
+              if (!parseExtentPresets(text, parsed)) {
+                m_applyNotice = "Extent presets must be percentages between 10% and 400%, e.g. 33%, 50%, 67%.";
+                m_applyNoticeError = true;
+                requestRebuild();
+                return;
+              }
+              nlohmann::json array = nlohmann::json::array();
+              for (const double fraction : parsed) {
+                array.push_back(fraction);
+              }
+              stageValue("layout.extent_presets", array);
+            },
+        .submitOnFocusLoss = true,
+    });
+    addSimpleRow(
+        *layoutCard, "Extent presets", "Column width presets offered while resizing, in percent.",
+        std::move(extentInput)
+    );
+    addOptionSimpleRow(
+        *layoutCard, "layout.new_exits_fullscreen", "New windows exit fullscreen",
+        "Where newly opened windows exit fullscreen."
+    );
+
+    const std::string modeSectionId =
+        currentMode == "dwindle" || currentMode == "master" || currentMode == "stacking" ? currentMode : "scrolling";
+    const schema_meta::Section* modeSection = nullptr;
+    for (const schema_meta::Section& section : layoutSections) {
+      if (section.id == modeSectionId) {
+        modeSection = &section;
+        break;
+      }
+    }
+    if (modeSection != nullptr) {
+      Node* modeNode = nullptr;
+      Flex* modeCard = addSection(*page, modeSection->title, scale, &modeNode);
+      addJumpPill(pillRow, modeSection->title, modeNode, scale);
+      modeCard->addChild(makeLabel(
+          "Only the active layout mode is shown here. Change Layout mode above to edit another mode.",
+          Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      for (const std::string& path : modeSection->paths) {
+        const schema::Option* option = m_schema.find(path);
+        if (option == nullptr) {
+          continue;
+        }
+        const schema_meta::FieldMeta meta = schema_meta::fieldMeta(path);
+        addRow(*modeCard, *option, meta, resolveLayout(*option), "Default");
+        ++visibleRows;
+      }
+    }
+
+    Node* workspacesNode = nullptr;
+    Flex* workspacesCard = addSection(*page, "Workspaces", scale, &workspacesNode);
+    addJumpPill(pillRow, "Workspaces", workspacesNode, scale);
+    workspacesCard->addChild(makeLabel(
+        "Current workspaces", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+    ));
+    workspacesCard->addChild(makeLabel(
+        "Read-only runtime state from Umbriel.", Style::fontSizeCaption * scale,
+        colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    if (!m_workspacesError.empty()) {
+      workspacesCard->addChild(makeLabel(
+          m_workspacesError, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
+      ));
+    } else if (m_workspaces.workspaces.empty()) {
+      workspacesCard->addChild(makeLabel(
+          "No runtime workspaces were reported.", Style::fontSizeBody * scale,
+          colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    } else {
+      struct WorkspaceGroup {
+        std::string output;
+        std::vector<const workspaces::Workspace*> items;
+      };
+      std::vector<WorkspaceGroup> groups;
+      for (const workspaces::Workspace& workspace : m_workspaces.workspaces) {
+        auto group = std::ranges::find_if(groups, [&workspace](const WorkspaceGroup& candidate) {
+          return candidate.output == workspace.output;
+        });
+        if (group == groups.end()) {
+          groups.push_back({.output = workspace.output, .items = {}});
+          group = groups.end() - 1;
+        }
+        group->items.push_back(&workspace);
+      }
+      for (const WorkspaceGroup& group : groups) {
+        auto outputRow = ui::row({
+            .align = FlexAlign::Center,
+            .gap = Style::spaceSm * scale,
+            .fillWidth = true,
+        });
+        outputRow->addChild(makeLabel(
+            group.output.empty() ? "Unassigned" : group.output, Style::fontSizeBody * scale,
+            colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+        ));
+        outputRow->addChild(makeBadge(
+            std::format("{} workspace{}", group.items.size(), group.items.size() == 1 ? "" : "s"),
+            colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.55F),
+            colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
+        ));
+        workspacesCard->addChild(std::move(outputRow));
+
+        auto chips = ui::row({
+            .align = FlexAlign::Center,
+            .wrap = true,
+            .gap = Style::spaceXs * scale,
+            .fillWidth = true,
+        });
+        for (const workspaces::Workspace* workspace : group.items) {
+          auto chip = ui::column({
+              .align = FlexAlign::Stretch,
+              .gap = 2.0F * scale,
+              .paddingV = Style::spaceXs * scale,
+              .paddingH = Style::spaceSm * scale,
+              .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.28F),
+              .radius = Style::scaledRadiusSm(scale),
+              .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.24F),
+              .borderWidth = Style::borderWidth,
+          });
+          auto titleRow = ui::row({
+              .align = FlexAlign::Center,
+              .wrap = true,
+              .gap = Style::spaceXs * scale,
+          });
+          std::string title = std::format("#{}", workspace->index);
+          if (workspace->named && !workspace->name.empty()) {
+            title += " · " + workspace->name;
+          }
+          titleRow->addChild(makeLabel(
+              title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+          ));
+          if (workspace->active) {
+            titleRow->addChild(makeBadge(
+                "Active", colorSpecFromRole(ColorRole::Primary, 0.16F),
+                colorSpecFromRole(ColorRole::Primary), scale
+            ));
+          }
+          if (workspace->focused) {
+            titleRow->addChild(makeBadge(
+                "Focused", colorSpecFromRole(ColorRole::Secondary, 0.16F),
+                colorSpecFromRole(ColorRole::Secondary), scale
+            ));
+          }
+          if (workspace->layoutOverride) {
+            titleRow->addChild(makeBadge(
+                "Override", colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.65F),
+                colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
+            ));
+          }
+          chip->addChild(std::move(titleRow));
+          std::string detail = workspace->layout.empty() ? "global layout" : workspace->layout;
+          detail += " · ";
+          detail += workspace->occupied
+              ? std::format("{} window{}", workspace->windowCount, workspace->windowCount == 1 ? "" : "s")
+              : std::string("empty");
+          chip->addChild(makeLabel(
+              detail, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+          ));
+          chips->addChild(std::move(chip));
+        }
+        workspacesCard->addChild(std::move(chips));
+      }
+    }
+    auto workspaceActions = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceSm * scale,
+        .fillWidth = true,
+    });
+    workspaceActions->addChild(ui::spacer());
+    workspaceActions->addChild(ui::button({
+        .text = "Open Displays",
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Outline,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = [this]() { selectPage(Page::Displays, true); },
+    }));
+    workspacesCard->addChild(std::move(workspaceActions));
+    workspacesCard->addChild(ui::separator({}));
+    workspacesCard->addChild(makeLabel(
+        "Switching behavior", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+    ));
+    for (const schema_meta::Section& section : layoutSections) {
+      if (section.id != "workspaces") {
+        continue;
+      }
+      for (const std::string& path : section.paths) {
+        const schema::Option* option = m_schema.find(path);
+        if (option == nullptr) {
+          continue;
+        }
+        const schema_meta::FieldMeta meta = schema_meta::fieldMeta(path);
+        addRow(*workspacesCard, *option, meta, resolveLayout(*option), "Default");
+        ++visibleRows;
+      }
+    }
+
+    Node* rulesNode = nullptr;
+    Flex* rulesCard = addSection(*page, "Workspace rules", scale, &rulesNode);
+    addJumpPill(pillRow, "Workspace rules", rulesNode, scale);
+    populateWorkspaceRules(rulesCard);
+
+    Node* overviewNode = nullptr;
+    Flex* overviewCard = addSection(*page, "Overview", scale, &overviewNode);
+    addJumpPill(pillRow, "Overview", overviewNode, scale);
+    for (const schema_meta::Section& section : layoutSections) {
+      if (section.id != "overview") {
+        continue;
+      }
+      bool switcherHeaderAdded = false;
+      for (const std::string& path : section.paths) {
+        const schema::Option* option = m_schema.find(path);
+        if (option == nullptr) {
+          continue;
+        }
+        if (!switcherHeaderAdded && path.starts_with("overview.switcher.")) {
+          overviewCard->addChild(ui::separator({}));
+          overviewCard->addChild(makeLabel(
+              "Window switcher", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface),
+              FontWeight::Bold
+          ));
+          switcherHeaderAdded = true;
+        }
+        const schema_meta::FieldMeta meta = schema_meta::fieldMeta(path);
+        addRow(*overviewCard, *option, meta, resolveLayout(*option), "Default");
+        ++visibleRows;
+      }
+    }
+
+    Node* outputsNode = nullptr;
+    Flex* outputsCard = addSection(*page, "Per-output overrides", scale, &outputsNode);
+    addJumpPill(pillRow, "Per-output", outputsNode, scale);
+    if (m_state.outputs.empty()) {
+      outputsCard->addChild(makeLabel(
+          "No outputs are available. Connect or enable an output on Displays to add per-output overrides.",
+          Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+    } else {
+      outputsCard->addChild(makeLabel(
+          "Unset fields inherit the global layout values.", Style::fontSizeCaption * scale,
+          colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      for (std::size_t index = 0; index < m_state.outputs.size(); ++index) {
+        if (index > 0) {
+          outputsCard->addChild(ui::separator({}));
+        }
+        const umbriel::Output& output = m_state.outputs[index];
+        auto outputRow = ui::row({
+            .align = FlexAlign::Center,
+            .wrap = true,
+            .gap = Style::spaceXs * scale,
+            .fillWidth = true,
+        });
+        outputRow->addChild(ui::glyph({
+            .glyph = "device-desktop",
+            .glyphSize = Style::fontSizeBody * scale,
+            .color = colorSpecFromRole(ColorRole::Primary),
+        }));
+        outputRow->addChild(makeLabel(
+            output.name, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+        ));
+        if (!output.mode.empty()) {
+          outputRow->addChild(makeBadge(
+              output.mode, colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.55F),
+              colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
+          ));
+        }
+        outputsCard->addChild(std::move(outputRow));
+        if (!output.description.empty()) {
+          outputsCard->addChild(makeLabel(
+              output.description, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+          ));
+        }
+        visibleRows += addOutputLayoutRows(*outputsCard, output);
+      }
+    }
+
+    auto footer = ui::row({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::Center,
+        .fillWidth = true,
+    });
+    footer->addChild(ui::button({
+        .text = "Show all advanced layout settings",
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Outline,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceMd * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = [this]() {
+          m_showAdvanced = true;
+          m_contentScrollState.offset = 0.0F;
+          requestRebuild();
+        },
+    }));
+    page->addChild(std::move(footer));
+
+    hideEmptyPillRow(pillRow);
+    (void)renderer;
+    return page;
+  }
+
+  {
+    Flex* rulesSection = addPageSection(
+        *page, pillRow, "Workspace rules", "workspace-rules", expanded, scale, !searching
+    );
+    populateWorkspaceRules(rulesSection);
   }
 
   if (m_state.outputs.empty()) {

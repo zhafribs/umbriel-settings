@@ -905,6 +905,7 @@ void SettingsWindow::resetLayoutPage() {
   m_workspaceRuleDraft.reset();
   m_workspaceRuleEditKey.clear();
   m_workspaceRuleError.clear();
+  m_workspaceRuleExpanded = false;
   refreshWorkspaceRules();
   m_applyNotice = removed > 0
       ? "Layout overrides and managed workspace rules are staged for removal. Review and press Apply."
@@ -994,6 +995,7 @@ void SettingsWindow::discardChanges() {
   m_workspaceRuleDraft.reset();
   m_workspaceRuleEditKey.clear();
   m_workspaceRuleError.clear();
+  m_workspaceRuleExpanded = false;
   m_windowRuleDraft.reset();
   m_windowRuleEditIndex.reset();
   m_windowRuleEditFingerprint.clear();
