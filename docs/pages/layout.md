@@ -4,7 +4,10 @@
 
 ## Simple view
 
-By default the page shows grouped, approachable cards:
+By default the page shows grouped, collapsible cards with top shortcut pills
+for Layout, the active mode, Workspaces, Workspace rules, Overview, and
+Per-output. Pills and card headers collapse/expand; pills also scroll to their
+card.
 
 - **Layout** — Layout mode with a one-line explanation, Gap, Client maximize,
   Extent presets as percentages (e.g. `33%, 50%, 67%`), and New windows exit

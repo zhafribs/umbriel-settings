@@ -1258,9 +1258,7 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
       return !fractions.empty();
     };
 
-    Node* layoutCardNode = nullptr;
-    Flex* layoutCard = addSection(*page, "Layout", scale, &layoutCardNode);
-    addJumpPill(pillRow, "Layout", layoutCardNode, scale);
+    Flex* layoutCard = addCollapsibleSection(*page, pillRow, "Layout", "layout", expanded, scale);
     if (const schema::Option* modeOption = m_schema.find("layout.mode")) {
       addSimpleRow(*layoutCard, "Layout mode", layoutModeHint(currentMode), buildControl(*modeOption));
     }
@@ -1316,9 +1314,9 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
       }
     }
     if (modeSection != nullptr) {
-      Node* modeNode = nullptr;
-      Flex* modeCard = addSection(*page, modeSection->title, scale, &modeNode);
-      addJumpPill(pillRow, modeSection->title, modeNode, scale);
+      Flex* modeCard = addCollapsibleSection(
+          *page, pillRow, modeSection->title, "layout-mode", expanded, scale
+      );
       modeCard->addChild(makeLabel(
           "Only the active layout mode is shown here. Change Layout mode above to edit another mode.",
           Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
@@ -1334,9 +1332,9 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
       }
     }
 
-    Node* workspacesNode = nullptr;
-    Flex* workspacesCard = addSection(*page, "Workspaces", scale, &workspacesNode);
-    addJumpPill(pillRow, "Workspaces", workspacesNode, scale);
+    Flex* workspacesCard = addCollapsibleSection(
+        *page, pillRow, "Workspaces", "workspaces", expanded, scale
+    );
     workspacesCard->addChild(makeLabel(
         "Current workspaces", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
     ));
@@ -1483,14 +1481,14 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
       }
     }
 
-    Node* rulesNode = nullptr;
-    Flex* rulesCard = addSection(*page, "Workspace rules", scale, &rulesNode);
-    addJumpPill(pillRow, "Workspace rules", rulesNode, scale);
+    Flex* rulesCard = addCollapsibleSection(
+        *page, pillRow, "Workspace rules", "workspace-rules", expanded, scale
+    );
     populateWorkspaceRules(rulesCard);
 
-    Node* overviewNode = nullptr;
-    Flex* overviewCard = addSection(*page, "Overview", scale, &overviewNode);
-    addJumpPill(pillRow, "Overview", overviewNode, scale);
+    Flex* overviewCard = addCollapsibleSection(
+        *page, pillRow, "Overview", "overview", expanded, scale
+    );
     for (const schema_meta::Section& section : layoutSections) {
       if (section.id != "overview") {
         continue;
@@ -1515,9 +1513,9 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
       }
     }
 
-    Node* outputsNode = nullptr;
-    Flex* outputsCard = addSection(*page, "Per-output overrides", scale, &outputsNode);
-    addJumpPill(pillRow, "Per-output", outputsNode, scale);
+    Flex* outputsCard = addCollapsibleSection(
+        *page, pillRow, "Per-output overrides", "per-output", expanded, scale
+    );
     if (m_state.outputs.empty()) {
       outputsCard->addChild(makeLabel(
           "No outputs are available. Connect or enable an output on Displays to add per-output overrides.",
