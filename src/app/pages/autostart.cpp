@@ -1,5 +1,9 @@
 #include "app/window_internal.h"
 
+#include "ui/controls/list_drag.h"
+
+#include <memory>
+
 using namespace settings_ui;
 
 std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, float scale, Flex& header) {
@@ -139,17 +143,27 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
         colorSpecFromRole(ColorRole::Secondary), scale
     ));
   }
+  sourceRow->addChild(ui::spacer());
+  sourceRow->addChild(makeBadge(
+      std::format("{} command{}", displayItems.size(), displayItems.size() == 1 ? "" : "s"),
+      colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.65F),
+      colorSpecFromRole(ColorRole::OnSurfaceVariant), scale
+  ));
+  sourceRow->addChild(makeBadge(
+      "Restart required", colorSpecFromRole(ColorRole::Secondary, 0.16F),
+      colorSpecFromRole(ColorRole::Secondary), scale
+  ));
   card->addChild(std::move(sourceRow));
   if (source == "Not active") {
     card->addChild(makeLabel(
-        "config.toml or a later include also defines general.autostart, so this managed list is ignored. "
-        "Edit the owning file or remove the base list to make this override active.",
+        "Your base config also defines general.autostart, so this list is ignored. Edit the owning file or "
+        "remove its autostart list.",
         Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
     ));
   }
   card->addChild(makeLabel(
-      "The managed array replaces the inherited list. Adding, removing, or reordering here stages a "
-      "managed copy; Reset Page returns to the inherited list.",
+      "Commands run once when Umbriel starts. Editing creates a managed list that replaces the base list; "
+      "Reset Page restores the base list. Restart Umbriel to apply changes.",
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
 
@@ -164,29 +178,176 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
         Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::Error)
     ));
   } else {
-    auto editor = std::make_unique<ListEditor>();
-    editor->setScale(scale);
-    editor->setAddPlaceholder("Command, e.g. noctalia");
-    editor->setDragTooltip("Reorder");
-    ListEditor* editorPtr = editor.get();
-    (void)wireListEditor(
-        *editorPtr, displayItems,
-        [this](const std::vector<std::string>& items) {
-          if (!m_store.loaded()) {
-            return;
+    const auto commitItems = [this](std::vector<std::string> items) {
+      if (!m_store.loaded()) {
+        return;
+      }
+      m_store.setStringArray("general.autostart", std::move(items));
+      m_applyNotice.clear();
+      m_applyNoticeError = false;
+      requestRebuild();
+    };
+
+    if (displayItems.empty()) {
+      auto empty = ui::column({
+          .align = FlexAlign::Center,
+          .justify = FlexJustify::Center,
+          .gap = Style::spaceXs * scale,
+          .padding = Style::spaceMd * scale,
+          .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.18F),
+          .radius = Style::scaledRadiusMd(scale),
+          .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.26F),
+          .borderWidth = Style::borderWidth,
+          .fillWidth = true,
+      });
+      empty->addChild(ui::glyph({
+          .glyph = "terminal-2",
+          .glyphSize = Style::fontSizeTitle * scale,
+          .color = colorSpecFromRole(ColorRole::Primary),
+      }));
+      empty->addChild(makeLabel(
+          "No startup commands", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface),
+          FontWeight::Bold
+      ));
+      empty->addChild(makeLabel(
+          "Add a command below. It will run once when Umbriel starts.",
+          Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      card->addChild(std::move(empty));
+    } else {
+      auto list = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = Style::spaceSm * scale,
+          .fillWidth = true,
+      });
+      Box* dropIndicator = nullptr;
+      list->addChild(makeListDropIndicator(scale, &dropIndicator));
+      auto itemNodes = std::make_shared<std::vector<Flex*>>();
+      itemNodes->reserve(displayItems.size());
+
+      for (std::size_t i = 0; i < displayItems.size(); ++i) {
+        auto row = ui::row({
+            .align = FlexAlign::Center,
+            .gap = Style::spaceSm * scale,
+            .paddingV = Style::spaceSm * scale,
+            .paddingH = Style::spaceSm * scale,
+            .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.24F),
+            .radius = Style::scaledRadiusMd(scale),
+            .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.24F),
+            .borderWidth = Style::borderWidth,
+            .minHeight = 52.0F * scale,
+            .fillWidth = true,
+        });
+        Flex* rowPtr = row.get();
+        row->addChild(makeListDragHandle(
+            *rowPtr, *list, *dropIndicator, itemNodes, i, scale, "Drag to reorder",
+            [this, items = displayItems](std::size_t from, std::size_t to) {
+              std::vector<std::string> next = items;
+              if (!moveListItem(next, from, to) || !m_store.loaded()) {
+                return;
+              }
+              m_store.setStringArray("general.autostart", next);
+              m_applyNotice.clear();
+              m_applyNoticeError = false;
+              requestRebuild();
+            }
+        ));
+        row->addChild(ui::glyph({
+            .glyph = "terminal-2",
+            .glyphSize = Style::fontSizeBody * scale,
+            .color = colorSpecFromRole(ColorRole::Primary),
+        }));
+        auto command = makeLabel(
+            displayItems[i], Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface)
+        );
+        command->setMaxLines(2);
+        command->setEllipsize(TextEllipsize::End);
+        command->setTooltip(displayItems[i]);
+        command->setFlexGrow(1.0F);
+        row->addChild(std::move(command));
+        row->addChild(ui::button({
+            .glyph = "trash",
+            .glyphSize = Style::fontSizeBody * scale,
+            .variant = ButtonVariant::Ghost,
+            .tooltip = "Remove command",
+            .minWidth = Style::controlHeightSm * scale,
+            .minHeight = Style::controlHeightSm * scale,
+            .padding = Style::spaceXs * scale,
+            .styleRadius = Style::radiusMd,
+            .styleRadiusScale = scale,
+            .onClick = [this, items = displayItems, i]() {
+              std::vector<std::string> next = items;
+              if (i >= next.size() || !m_store.loaded()) {
+                return;
+              }
+              next.erase(next.begin() + static_cast<std::ptrdiff_t>(i));
+              m_store.setStringArray("general.autostart", next);
+              m_applyNotice.clear();
+              m_applyNoticeError = false;
+              requestRebuild();
+            },
+        }));
+        itemNodes->push_back(rowPtr);
+        list->addChild(std::move(row));
+      }
+      card->addChild(std::move(list));
+    }
+
+    auto appendCommand = [this, commitItems, items = displayItems](std::string text) {
+      const std::string command = StringUtils::trim(text);
+      if (command.empty()) {
+        return;
+      }
+      if (std::ranges::contains(items, command)) {
+        m_applyNotice = "That command is already in the startup list.";
+        m_applyNoticeError = true;
+        requestRebuild();
+        return;
+      }
+      std::vector<std::string> next = items;
+      next.push_back(command);
+      commitItems(std::move(next));
+    };
+
+    Input* addInput = nullptr;
+    auto addRow = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceSm * scale,
+        .fillWidth = true,
+    });
+    addRow->addChild(ui::input({
+        .out = &addInput,
+        .placeholder = "Command, for example kitty or noctalia",
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .horizontalPadding = Style::spaceSm * scale,
+        .clearButtonEnabled = true,
+        .height = Style::controlHeight * scale,
+        .flexGrow = 1.0F,
+        .onSubmit = [appendCommand](const std::string& text) { appendCommand(text); },
+    }));
+    addRow->addChild(ui::button({
+        .text = "Add command",
+        .glyph = "plus",
+        .fontSize = Style::fontSizeCaption * scale,
+        .glyphSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Primary,
+        .minHeight = Style::controlHeight * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceMd * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = [appendCommand, addInput]() {
+          if (addInput != nullptr) {
+            appendCommand(addInput->value());
           }
-          m_store.setStringArray("general.autostart", items);
-          m_applyNotice.clear();
-          m_applyNoticeError = false;
-          requestRebuild();
-        }
-    );
-    card->addChild(std::move(editor));
+        },
+    }));
+    card->addChild(std::move(addRow));
+    card->addChild(makeLabel(
+        "Use plain shell commands. An empty managed list suppresses the base autostart list.",
+        Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
   }
-  card->addChild(makeLabel(
-      "Commands are plain shell command lines. A managed empty list suppresses the inherited autostart list.",
-      Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
 
   (void)renderer;
   return page;
