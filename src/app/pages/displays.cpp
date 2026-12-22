@@ -2,6 +2,19 @@
 
 using namespace settings_ui;
 
+namespace {
+
+  std::string humanizeChoice(std::string_view value) {
+    std::string label(value);
+    std::ranges::replace(label, '_', ' ');
+    if (!label.empty()) {
+      label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+    }
+    return label;
+  }
+
+} // namespace
+
 std::string SettingsWindow::outputPath(std::string_view output, std::string_view key) const {
   return std::format("output.{}.{}", output, key);
 }
@@ -725,6 +738,11 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     const toml::node* workspacesNode = m_outputsStore.get(outputPath(output.name, "workspaces"));
     const toml::array* namedWorkspaces = workspacesNode != nullptr ? workspacesNode->as_array() : nullptr;
     const std::optional<int> fixedWorkspaceCount = outputInt(output.name, "workspaces");
+    const std::string workspaceMode = namedWorkspaces != nullptr
+        ? "named"
+        : fixedWorkspaceCount.has_value()
+        ? "fixed"
+        : outputString(output.name, "workspaces").value_or("dynamic");
 
     auto workspacesControl = ui::column({
         .align = FlexAlign::Stretch,
@@ -750,21 +768,29 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .wrap = true,
           .gap = Style::spaceSm * scale,
       });
+      const std::size_t workspaceIndex = workspaceMode == "global" ? 1U
+          : workspaceMode == "fixed"                              ? 2U
+                                                                  : 0U;
       workspaceRow->addChild(ui::segmented({
           .options = std::vector<ui::SegmentedOption>{
               {.label = "Dynamic"},
+              {.label = "Global"},
               {.label = "Fixed"},
           },
-          .selectedIndex = fixedWorkspaceCount.has_value() ? 1U : 0U,
+          .selectedIndex = workspaceIndex,
           .fontSize = Style::fontSizeCaption * scale,
           .scale = scale,
           .compact = true,
           .onChange = [this, name = output.name, fixedWorkspaceCount](std::size_t index) {
-            if (index == 1) {
+            if (index == 2) {
               // Fixed counts cannot coexist with min_workspaces.
               (void)m_outputsStore.remove(outputPath(name, "min_workspaces"));
               setOutputInt(name, "workspaces", fixedWorkspaceCount.value_or(1));
+            } else if (index == 1) {
+              (void)m_outputsStore.remove(outputPath(name, "min_workspaces"));
+              setOutputString(name, "workspaces", "global");
             } else {
+              (void)m_outputsStore.remove(outputPath(name, "min_workspaces"));
               setOutputString(name, "workspaces", "dynamic");
             }
           },
@@ -783,10 +809,16 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         }));
       }
       workspacesControl->addChild(std::move(workspaceRow));
+      if (workspaceMode == "global") {
+        workspacesControl->addChild(makeLabel(
+            "Global uses one shared set of workspace names across outputs.",
+            Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+        ));
+      }
     }
     addRow("Workspaces", std::move(workspacesControl));
 
-    if (namedWorkspaces == nullptr && !fixedWorkspaceCount.has_value()) {
+    if (namedWorkspaces == nullptr && workspaceMode == "dynamic") {
       auto minWorkspacesRow = ui::row({
           .align = FlexAlign::Center,
           .gap = Style::spaceXs * scale,
@@ -813,62 +845,73 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
     }
 
     // VRR policy.
-    const std::string effectiveVrr = outputString(output.name, "vrr").value_or("");
-    std::size_t vrrIndex = 0;
-    if (effectiveVrr == "disabled") {
-      vrrIndex = 1;
-    } else if (effectiveVrr == "always") {
-      vrrIndex = 2;
-    } else if (effectiveVrr == "fullscreen") {
-      vrrIndex = 3;
+    std::vector<std::string> vrrValues = {"disabled", "always", "fullscreen", "fullscreen_any"};
+    if (const schema::Option* option = m_schema.find("output.<name>.vrr");
+        option != nullptr && !option->values.empty()) {
+      vrrValues = option->values;
     }
-    auto vrr = ui::segmented({
-        .options = std::vector<ui::SegmentedOption>{
-            {.label = "Default"},
-            {.label = "Disabled"},
-            {.label = "Always"},
-            {.label = "Fullscreen"},
-        },
+    const std::string effectiveVrr = outputString(output.name, "vrr").value_or("");
+    std::vector<std::string> vrrOptions = {"Default"};
+    std::size_t vrrIndex = 0;
+    for (std::size_t i = 0; i < vrrValues.size(); ++i) {
+      vrrOptions.push_back(humanizeChoice(vrrValues[i]));
+      if (effectiveVrr == vrrValues[i]) {
+        vrrIndex = i + 1;
+      }
+    }
+    auto vrr = ui::select({
+        .options = vrrOptions,
         .selectedIndex = vrrIndex,
-        .fontSize = Style::fontSizeCaption * scale,
-        .scale = scale,
-        .compact = true,
-        .width = 320.0F * scale,
-        .onChange = [this, name = output.name](std::size_t index) {
-          static constexpr std::string_view kValues[] = {"", "disabled", "always", "fullscreen"};
-          setOutputString(name, "vrr", index < 4 ? kValues[index] : "");
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .glyphSize = Style::fontSizeBody * scale,
+        .width = 190.0F * scale,
+        .height = Style::controlHeight * scale,
+        .onSelectionChanged = [this, name = output.name, vrrValues](std::size_t index, std::string_view) {
+          if (index == 0 || index > vrrValues.size()) {
+            (void)m_outputsStore.remove(outputPath(name, "vrr"));
+            m_applyNotice.clear();
+            m_applyNoticeError = false;
+            requestRebuild();
+          } else {
+            setOutputString(name, "vrr", vrrValues[index - 1]);
+          }
         },
     });
     addRow("VRR", std::move(vrr));
 
     if (m_showAdvanced) {
-      const std::string effectiveHdr = outputString(output.name, "hdr").value_or("");
-      std::size_t hdrIndex = 0;
-      if (effectiveHdr == "off") {
-        hdrIndex = 1;
-      } else if (effectiveHdr == "on") {
-        hdrIndex = 2;
-      } else if (effectiveHdr == "auto") {
-        hdrIndex = 3;
-      } else if (effectiveHdr == "fullscreen") {
-        hdrIndex = 4;
+      std::vector<std::string> hdrValues = {"off", "on", "auto", "fullscreen"};
+      if (const schema::Option* option = m_schema.find("output.<name>.hdr");
+          option != nullptr && !option->values.empty()) {
+        hdrValues = option->values;
       }
-      auto hdr = ui::segmented({
-          .options = std::vector<ui::SegmentedOption>{
-              {.label = "Default"},
-              {.label = "Off"},
-              {.label = "On"},
-              {.label = "Auto"},
-              {.label = "Fullscreen"},
-          },
+      const std::string effectiveHdr = outputString(output.name, "hdr").value_or("");
+      std::vector<std::string> hdrOptions = {"Default"};
+      std::size_t hdrIndex = 0;
+      for (std::size_t i = 0; i < hdrValues.size(); ++i) {
+        hdrOptions.push_back(humanizeChoice(hdrValues[i]));
+        if (effectiveHdr == hdrValues[i]) {
+          hdrIndex = i + 1;
+        }
+      }
+      auto hdr = ui::select({
+          .options = hdrOptions,
           .selectedIndex = hdrIndex,
-          .fontSize = Style::fontSizeCaption * scale,
-          .scale = scale,
-          .compact = true,
-          .width = 360.0F * scale,
-          .onChange = [this, name = output.name](std::size_t index) {
-            static constexpr std::string_view kValues[] = {"", "off", "on", "auto", "fullscreen"};
-            setOutputString(name, "hdr", index < 5 ? kValues[index] : "");
+          .fontSize = Style::fontSizeBody * scale,
+          .controlHeight = Style::controlHeight * scale,
+          .glyphSize = Style::fontSizeBody * scale,
+          .width = 190.0F * scale,
+          .height = Style::controlHeight * scale,
+          .onSelectionChanged = [this, name = output.name, hdrValues](std::size_t index, std::string_view) {
+            if (index == 0 || index > hdrValues.size()) {
+              (void)m_outputsStore.remove(outputPath(name, "hdr"));
+              m_applyNotice.clear();
+              m_applyNoticeError = false;
+              requestRebuild();
+            } else {
+              setOutputString(name, "hdr", hdrValues[index - 1]);
+            }
           },
       });
       addRow("HDR", std::move(hdr));

@@ -12,9 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildAdvancedPage(Renderer& renderer, floa
 
   header.addChild(buildPageHero(
       "sparkles", "Advanced",
-      "Browse the installed Umbriel schema. Safe scalar options are editable and staged through the managed "
-      "file; keys owned by dedicated pages, file-managed lists, and unsupported types stay read-only with a "
-      "reason. Sections load effective values only when expanded.",
+      "Every option this Umbriel version accepts. Safe single-value options can be edited here; lists, "
+      "rule tables, and options owned by dedicated pages are shown read-only.",
       scale
   ));
 

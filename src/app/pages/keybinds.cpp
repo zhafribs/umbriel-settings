@@ -16,7 +16,7 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
 
   addGeneralNotice(header, scale);
   header.addChild(buildPageHero(
-      "command", "Keybinds", "Read-only view of the effective keybindings", scale
+      "command", "Keybinds", "Read-only list of the shortcuts Umbriel is currently using", scale
   ));
 
   auto notice = ui::column({

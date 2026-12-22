@@ -12,8 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
 
   header.addChild(buildPageHero(
       "mouse-2", "Cursors",
-      "Umbriel owns the live cursor through [input.cursor]. GTK settings and GSettings are synced so desktop "
-      "applications follow the same theme and size.",
+      "Choose the pointer theme and size. Umbriel uses it directly, and GTK and GSettings are updated so "
+      "applications follow.",
       scale
   ));
 

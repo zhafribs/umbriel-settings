@@ -10,95 +10,95 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
   static constexpr PageInfo kOverview{
       .title = "Overview",
       .glyph = "settings",
-      .description = "Compositor state, configuration paths, outputs, and palette",
+      .description = "Compositor status, configuration locations, displays, and theme source",
       .keywords = "overview status home start environment compositor configuration outputs palette build",
   };
   static constexpr PageInfo kGeneral{
       .title = "General",
       .glyph = "adjustments",
-      .description = "Modifier key, Xwayland, startup and focus",
+      .description = "Mod key, Xwayland, startup, focus, and session events",
       .keywords = "general mod key modifier xwayland cheatsheet focus activate dialogs maximize startup",
   };
   static constexpr PageInfo kAppearance{
       .title = "Appearance",
       .glyph = "palette",
-      .description = "Borders, blur, shadows, title bars, tabs",
+      .description = "Window frames, blur, shadows, title bars, and tabs",
       .keywords = "appearance look theme border radius blur shadow title bar tab",
   };
   static constexpr PageInfo kAnimations{
       .title = "Animations",
       .glyph = "sparkles",
-      .description = "Window, workspace, overview, and dialog animations",
+      .description = "Motion for windows, workspaces, overview, and dialogs",
       .keywords = "animation animations motion duration curve spring bezier border dialogs windows overview scratchpad workspaces",
   };
   static constexpr PageInfo kDisplays{
       .title = "Displays",
       .glyph = "device-desktop",
-      .description = "Modes, scaling, rotation, arrangement",
+      .description = "Monitors, modes, scaling, arrangement, VRR, and HDR",
       .keywords = "display monitor output screen mode scale rotate position",
   };
   static constexpr PageInfo kInput{
       .title = "Input",
       .glyph = "keyboard",
-      .description = "Keyboard, mouse, touchpad, cursor",
+      .description = "Keyboard, mouse, touchpad, tablet, touch, and pointer",
       .keywords = "input keyboard mouse touchpad trackpad cursor pointer",
   };
   static constexpr PageInfo kKeybinds{
       .title = "Keybinds",
       .glyph = "command",
-      .description = "Read-only view of the effective keybindings",
+      .description = "Read-only list of active shortcuts",
       .keywords = "keybinds keys shortcuts bindings chords read-only nix",
   };
   static constexpr PageInfo kLayout{
       .title = "Layout & Workspaces",
       .glyph = "layout",
-      .description = "Gaps, scrolling, master, tabs, and workspaces",
+      .description = "Layout modes, gaps, scrolling, master, tabs, and workspaces",
       .keywords = "layout workspace gap strut scrolling dwindle master stacking tabs overview",
       .id = "layout",
   };
   static constexpr PageInfo kWindowRules{
       .title = "Window Rules",
       .glyph = "window",
-      .description = "Match windows and override opening and live properties",
+      .description = "Match windows and control how they open and behave",
       .keywords = "window rule rules app id title floating size position opacity blur border",
       .id = "windowrules",
   };
   static constexpr PageInfo kHotCorners{
       .title = "Hot Corners",
       .glyph = "corner-down-right",
-      .description = "Corner actions and activation delays",
+      .description = "Run actions from screen corners",
       .keywords = "hot corners corner action delay overview spawn shortcut",
       .id = "hotcorners",
   };
   static constexpr PageInfo kAutostart{
       .title = "Autostart",
       .glyph = "rocket",
-      .description = "Commands launched when Umbriel starts",
+      .description = "Programs started when Umbriel launches",
       .keywords = "autostart startup launch command exec session",
       .id = "autostart",
   };
   static constexpr PageInfo kIcons{
       .title = "Icons",
       .glyph = "apps",
-      .description = "Icon themes for GTK, Qt, and Noctalia",
+      .description = "Icon theme for applications",
       .keywords = "icons icon theme apps gtk qt desktop",
   };
   static constexpr PageInfo kCursors{
       .title = "Cursors",
       .glyph = "mouse-2",
-      .description = "Cursor theme, size, and previews",
+      .description = "Pointer theme, size, and previews",
       .keywords = "cursor pointer mouse theme size xcursor",
   };
   static constexpr PageInfo kDefaultApps{
       .title = "Default Apps",
       .glyph = "world",
-      .description = "Browser, mail, media, documents, files",
+      .description = "Browser, mail, files, media, documents, and archives",
       .keywords = "default apps mime browser mail media documents files xdg",
   };
   static constexpr PageInfo kAdvanced{
       .title = "Advanced",
       .glyph = "sparkles",
-      .description = "Complete schema-generated configuration",
+      .description = "All options accepted by this Umbriel version",
       .keywords = "advanced all schema expert raw settings",
   };
 

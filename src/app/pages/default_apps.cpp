@@ -12,8 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildDefaultAppsPage(Renderer& renderer, f
 
   header.addChild(buildPageHero(
       "world", "Default Apps",
-      "Only $XDG_CONFIG_HOME/mimeapps.list is written. Lower-precedence mimeapps files and desktop-entry "
-      "MIME declarations remain read-only inputs.",
+      "Choose which application opens browsers, mail, files, images, media, documents, and archives. "
+      "Selections are saved to your user mimeapps.list.",
       scale
   ));
 

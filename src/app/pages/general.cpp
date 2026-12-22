@@ -149,8 +149,8 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
 
   header.addChild(buildPageHero(
       "adjustments", "General",
-      "Session defaults that Umbriel reads at startup or on reload. Changes are staged here, validated with "
-      "`umbriel config validate`, then written to the managed override file.",
+      "Core compositor behavior: the Mod key, Xwayland, startup focus, lid commands, and session capture "
+      "confirmation.",
       scale
   ));
 

@@ -12,8 +12,7 @@ std::unique_ptr<Node> SettingsWindow::buildAppearancePage(Renderer& renderer, fl
 
   header.addChild(buildPageHero(
       "palette", "Appearance",
-      "Window frame, blur, shadows, title bars, and tab bars are edited through Umbriel's runtime schema. "
-      "Theme-owned colors are read from the active Umbriel theme and are not edited here.",
+      "Window frames, blur, shadows, title bars, and tab bars. Colors follow the active desktop theme.",
       scale
   ));
 

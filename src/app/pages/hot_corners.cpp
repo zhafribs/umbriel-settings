@@ -12,8 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
 
   header.addChild(buildPageHero(
       "corner-down-right", "Hot Corners",
-      "Each corner can run an Umbriel action or a spawn command after an optional delay. Disabled corners "
-      "do nothing, and an empty action is ignored even when the corner is enabled.",
+      "Run an Umbriel action or command when the pointer reaches a screen corner. Each corner has its own "
+      "delay and action.",
       scale
   ));
 

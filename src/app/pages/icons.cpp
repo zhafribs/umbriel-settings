@@ -12,8 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildIconsPage(Renderer& renderer, float s
 
   header.addChild(buildPageHero(
       "apps", "Icons",
-      "Icon themes are read from the XDG icon directories. Noctalia follows GSettings and GTK, while Qt and "
-      "KDE configuration is kept in sync only when those environments are detected.",
+      "Choose the icon theme for applications. The selection is applied to GTK, GSettings, and detected "
+      "Qt and KDE setups.",
       scale
   ));
 

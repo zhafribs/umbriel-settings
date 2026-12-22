@@ -12,8 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildInputPage(Renderer& renderer, float s
 
   header.addChild(buildPageHero(
       "keyboard", "Input",
-      "Keyboard, pointer, touchpad, tablet, touch, and cursor behavior come from Umbriel's runtime schema. "
-      "Cursor theme and size live on the Cursors page; per-device overrides stay file-managed.",
+      "Keyboard, pointer, touchpad, tablet, touch, and cursor behavior. Cursor theme and size live on the "
+      "Cursors page.",
       scale
   ));
 

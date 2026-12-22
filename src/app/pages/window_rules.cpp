@@ -855,8 +855,8 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulesPage(Renderer& renderer, f
 
   header.addChild(buildPageHero(
       "window", "Window Rules",
-      "Managed rules match windows by app ID or title and override opening size, position, workspace, and "
-      "live properties. Inherited rules stay in config.toml and are read-only here.",
+      "Match windows by app, title, or state and control where they open and how they behave. Rules saved "
+      "here are editable; rules from base config files are shown read-only.",
       scale
   ));
 

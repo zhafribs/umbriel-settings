@@ -12,9 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
 
   header.addChild(buildPageHero(
       "layout", "Layout & Workspaces",
-      "Global layout, scrolling, master, tabs, struts, and overview settings come from Umbriel's runtime "
-      "schema. Workspace inventory is managed on Displays; workspace rules are managed below. Colors are "
-      "never edited here.",
+      "Layout modes, gaps, scrolling, master, tabs, struts, the overview, and per-workspace rules. "
+      "Workspace counts live on Displays.",
       scale
   ));
 

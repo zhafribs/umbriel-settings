@@ -12,9 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildAutostartPage(Renderer& renderer, flo
 
   header.addChild(buildPageHero(
       "rocket", "Autostart",
-      "Commands run once when Umbriel starts. The managed list replaces the inherited list rather than "
-      "appending to it; the first edit creates a managed copy. Changes take effect on the next startup "
-      "or restart.",
+      "Programs started when Umbriel launches. Editing creates an override list that replaces the list from "
+      "your base config; changes apply after Umbriel restarts.",
       scale
   ));
 

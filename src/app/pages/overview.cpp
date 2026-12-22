@@ -10,7 +10,7 @@ std::unique_ptr<Node> SettingsWindow::buildOverview(float scale, Flex& header) {
 
   addGeneralNotice(header, scale);
   header.addChild(buildPageHero(
-      "settings", "Overview", "Compositor state, configuration paths, outputs, and palette", scale
+      "settings", "Overview", "Compositor status, configuration locations, connected displays, and theme source", scale
   ));
 
   Flex* pillRow = addPillRow(header, scale);

@@ -12,8 +12,8 @@ std::unique_ptr<Node> SettingsWindow::buildAnimationsPage(Renderer& renderer, fl
 
   header.addChild(buildPageHero(
       "sparkles", "Animations",
-      "Window, workspace, overview, dialog, and scratchpad motion come from Umbriel's runtime schema. "
-      "Curves, effects, springs, and beziers are editable here with validation handled by Umbriel on Apply.",
+      "Motion for windows, workspaces, the overview, dialogs, and scratchpads. Curves, durations, effects, "
+      "and drag physics are adjusted here.",
       scale
   ));
 
