@@ -1017,6 +1017,22 @@ namespace {
     const schema_meta::FieldMeta fallback = schema_meta::fieldMeta("future.some_width");
     expect(fallback.label == "Some Width", "auto label");
     expect(fallback.unit == "px", "auto unit");
+    expect(!fallback.description.empty(), "auto description");
+    expect(
+        schema_meta::fieldMeta("animation.windows_in.duration_ms").description
+            == "Duration of the window open animation in milliseconds.",
+        "generated animation description"
+    );
+    expect(
+        schema_meta::fieldMeta("colors.tab_bar.background").description
+            == "Theme color for tab bar background.",
+        "generated color description"
+    );
+    expect(
+        schema_meta::fieldMeta("screenshot.confirm_region").description
+            == "Ask for confirmation after selecting a capture region.",
+        "screenshot description"
+    );
   }
 
   void testInputMeta() {
@@ -1487,6 +1503,10 @@ namespace {
         "live window rule fields include match.app_id"
     );
     expect(windowGeometry.hasSize(), "live window rule schema exposes a floating-size key");
+    for (const window_rules::RuleField& field : windowFields) {
+      expect(!field.meta.label.empty(), "live window rule field has a label");
+      expect(!field.meta.description.empty(), "live window rule field has a description");
+    }
   }
 
 } // namespace

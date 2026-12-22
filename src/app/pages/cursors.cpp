@@ -322,9 +322,19 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
       .gap = Style::spaceSm * scale,
       .fillWidth = true,
   });
-  sizeRow->addChild(makeLabel(
+  auto sizeText = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = Style::spaceXs * scale,
+      .flexGrow = 1.0F,
+  });
+  sizeText->addChild(makeLabel(
       "Cursor size", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
   ));
+  sizeText->addChild(makeLabel(
+      "Pointer size in pixels; applied to Umbriel, GTK, and GSettings.",
+      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+  ));
+  sizeRow->addChild(std::move(sizeText));
   sizeRow->addChild(ui::spacer());
   sizeRow->addChild(ui::stepper({
       .minValue = 1,
@@ -343,10 +353,6 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
           },
   }));
   sizeSection->addChild(std::move(sizeRow));
-  sizeSection->addChild(makeLabel(
-      "Umbriel applies the managed size on config reload. GTK and GSettings receive the same value.",
-      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-  ));
 
   Flex* previewSection = addPageSection(*page, pillRow, "Preview", "preview", expanded, scale, m_searchQuery.empty());
   const std::string previewTheme = m_cursorDraft.resetAll || m_cursorDraft.resetTheme || m_cursorDraft.theme.empty()

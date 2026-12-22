@@ -36,7 +36,9 @@ a page filter leaves the group empty.
 
 - Each schema-driven setting is a single compact row: the label and a short
   explanation on the left, and its state badge, Reset button, and control on the
-  right.
+  right. Schema keys without curated metadata get a generated description, and
+  custom rows such as Displays properties, Window Rules fields, workspace rule
+  fields, and Cursor size carry their own help text.
 - Only actionable states are badged: **Override**, **Staged**, **Pending
   reset**, and **Not active**. The normal Default/Inherited state stays unbadged.
 - **Advanced** reveals technical metadata (configuration path, kind, range,

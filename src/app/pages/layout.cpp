@@ -596,6 +596,11 @@ std::unique_ptr<Node> SettingsWindow::buildLayoutPage(Renderer& renderer, float 
         m_workspaceRuleEditKey.empty() ? "New workspace rule" : "Edit workspace rule",
         Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
     ));
+    form->addChild(makeLabel(
+        "Choose the workspace by index or name, and optionally limit the rule to one output. "
+        "Fields left unset inherit the global layout.",
+        Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
 
     std::vector<ui::SegmentedOption> selectorModes;
     selectorModes.push_back({.label = "Index"});

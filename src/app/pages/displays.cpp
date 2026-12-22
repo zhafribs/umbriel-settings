@@ -669,16 +669,33 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         "Picture and position", "Resolution, scale, orientation, and placement on the desktop."
     );
 
-    const auto addRow = [&](std::string_view title, std::unique_ptr<Node> control) {
+    const auto addRow = [&](std::string_view title, std::string_view description, std::unique_ptr<Node> control) {
       auto row = ui::row({
           .align = FlexAlign::Center,
           .justify = FlexJustify::Start,
-          .gap = Style::spaceSm * scale,
+          .gap = Style::spaceMd * scale,
+          .paddingV = Style::spaceXs * scale,
           .fillWidth = true,
       });
-      auto label = makeLabel(title, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant));
-      label->setMinWidth(104.0F * scale);
-      row->addChild(std::move(label));
+      auto copy = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = 2.0F * scale,
+          .minWidth = 220.0F * scale,
+          .maxWidth = 300.0F * scale,
+          .flexGrow = 1.0F,
+      });
+      copy->addChild(makeLabel(
+          title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+      ));
+      if (!description.empty()) {
+        copy->addChild(ui::label({
+            .text = std::string(description),
+            .fontSize = Style::fontSizeCaption * scale,
+            .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+            .maxLines = 3,
+        }));
+      }
+      row->addChild(std::move(copy));
       control->setFlexGrow(1.0F);
       row->addChild(std::move(control));
       rowsTarget->addChild(std::move(row));
@@ -755,7 +772,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .onClick = [this, name = output.name, mode = *autoMaxMode]() { setOutputString(name, "mode", mode); },
       }));
     }
-    addRow("Mode", std::move(modeRow));
+    addRow("Mode", "Resolution and refresh rate for this display.", std::move(modeRow));
 
     // Scale choices.
     const double effectiveScale = outputDouble(output.name, "scale", output.scale);
@@ -774,7 +791,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         selectedScale = i;
       }
     }
-    addRow("Scale", ui::select({
+    addRow("Scale", "Desktop scale factor; higher values make windows larger.", ui::select({
         .options = scaleOptions,
         .selectedIndex = selectedScale,
         .fontSize = Style::fontSizeBody * scale,
@@ -809,7 +826,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         selectedTransform = transformOptions.size() - 1;
       }
     }
-    addRow("Rotation", ui::select({
+    addRow("Rotation", "Rotate or flip the display output.", ui::select({
         .options = transformOptions,
         .selectedIndex = selectedTransform,
         .fontSize = Style::fontSizeBody * scale,
@@ -860,7 +877,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           setOutputPosition(name, x, value);
         },
     }));
-    addRow("Position", std::move(positionRow));
+    addRow("Position", "Location in the desktop layout, in pixels.", std::move(positionRow));
 
     // Workspaces. Named lists are schema-valid but left for file management.
     rowsTarget = addOutputGroup(
@@ -947,7 +964,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         ));
       }
     }
-    addRow("Workspaces", std::move(workspacesControl));
+    addRow("Workspaces", "Choose how workspaces are managed on this display.", std::move(workspacesControl));
 
     if (namedWorkspaces == nullptr && workspaceMode == "dynamic") {
       auto minWorkspacesRow = ui::row({
@@ -972,7 +989,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
             }
           },
       }));
-      addRow("Min workspaces", std::move(minWorkspacesRow));
+      addRow("Min workspaces", "Keep at least this many dynamic workspaces available.", std::move(minWorkspacesRow));
     }
 
     // Refresh and advanced options.
@@ -1017,7 +1034,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           }
         },
     });
-    addRow("VRR", std::move(vrr));
+    addRow("VRR", "Variable refresh rate policy for this display.", std::move(vrr));
 
     if (m_showAdvanced) {
       std::vector<std::string> hdrValues = {"off", "on", "auto", "fullscreen"};
@@ -1053,7 +1070,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
             }
           },
       });
-      addRow("HDR", std::move(hdr));
+      addRow("HDR", "HDR mode; requires a compatible display and connection.", std::move(hdr));
 
       const int effectiveBitDepth = outputInt(output.name, "bit_depth").value_or(0);
       auto bitDepth = ui::segmented({
@@ -1076,7 +1093,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
             }
           },
       });
-      addRow("Bit depth", std::move(bitDepth));
+      addRow("Bit depth", "Color bit depth sent to the display.", std::move(bitDepth));
 
       auto advancedToggles = ui::row({
           .align = FlexAlign::Center,
@@ -1107,7 +1124,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
           .scale = scale,
           .onChange = [this, name = output.name](bool value) { setOutputBool(name, "focus_at_startup", value); },
       }));
-      addRow("Options", std::move(advancedToggles));
+      addRow("Options", "Direct scanout, tearing, and focus at startup.", std::move(advancedToggles));
 
       const auto addSchemaOutput = [&](std::string_view key) {
         const std::string placeholder = std::format("output.<name>.{}", key);
@@ -1168,7 +1185,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
         };
         auto control = schema_form::buildControl(context);
         control->setFlexGrow(1.0F);
-        addRow(meta.label.empty() ? std::string(key) : meta.label, std::move(control));
+        addRow(meta.label.empty() ? std::string(key) : meta.label, meta.description, std::move(control));
       };
       for (const std::string_view key : {
                "cyclic_workspaces",

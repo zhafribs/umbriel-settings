@@ -509,6 +509,268 @@ namespace {
     return result;
   }
 
+  std::string lowerFirst(std::string text) {
+    if (!text.empty() && text[0] >= 'A' && text[0] <= 'Z') {
+      text[0] = static_cast<char>(text[0] + ('a' - 'A'));
+    }
+    return text;
+  }
+
+  std::string pathPhrase(std::string_view path) {
+    std::string phrase;
+    for (const char c : path) {
+      if (c == '.' || c == '_' || c == '-') {
+        if (!phrase.empty() && phrase.back() != ' ') {
+          phrase += ' ';
+        }
+      } else {
+        phrase += c;
+      }
+    }
+    return phrase;
+  }
+
+  std::string autoDescription(std::string_view path, std::string_view label) {
+    const std::string p(path);
+    const auto leafOf = [](const std::string& value) {
+      const std::size_t dot = value.rfind('.');
+      return dot == std::string::npos ? value : value.substr(dot + 1);
+    };
+    const std::string leaf = leafOf(p);
+
+    if (p.starts_with("animation.")) {
+      if (p == "animation.beziers") {
+        return "Named cubic Bezier curve presets.";
+      }
+      if (p.starts_with("animation.beziers.")) {
+        return "Cubic Bezier curve preset using four values.";
+      }
+      if (p == "animation.springs") {
+        return "Named spring physics presets.";
+      }
+      if (p.starts_with("animation.springs.")) {
+        return leaf == "damping" ? "Spring damping preset." : "Spring stiffness preset.";
+      }
+      if (p.starts_with("animation.windows_drag.")) {
+        static const std::unordered_map<std::string, std::string> kDrag{
+            {"physics", "Enable spring physics while dragging windows."},
+            {"stiffness", "Spring stiffness while dragging windows."},
+            {"damping", "Spring damping while dragging windows."},
+            {"coupling", "How strongly dragged windows follow the pointer."},
+            {"pointer_response", "How quickly dragged windows follow pointer movement."},
+            {"max_displacement_px", "Maximum lag in pixels while dragging a window."},
+            {"settle_after_pause_s", "Pause in seconds before a dragged window settles."},
+        };
+        if (const auto found = kDrag.find(leaf); found != kDrag.end()) {
+          return found->second;
+        }
+      }
+      const std::size_t restDot = p.find('.', std::string("animation.").size());
+      const std::string group = restDot == std::string::npos
+          ? "global"
+          : p.substr(std::string("animation.").size(), restDot - std::string("animation.").size());
+      static const std::unordered_map<std::string, std::string> kGroups{
+          {"global", "animations"}, {"border", "window border animation"}, {"dialogs", "dialog animation"},
+          {"dim_unfocused", "unfocused window dimming"}, {"layers", "layer animation"},
+          {"overview", "overview animation"}, {"scratchpad", "scratchpad animation"},
+          {"windows_in", "window open animation"}, {"windows_out", "window close animation"},
+          {"windows_minimize", "window minimize animation"}, {"windows_move", "window move animation"},
+          {"windows_opacity", "window opacity animation"}, {"windows_resize", "window resize animation"},
+          {"workspaces", "workspace animation"},
+      };
+      const auto groupFound = kGroups.find(group);
+      const std::string subject = groupFound == kGroups.end() ? "animation" : groupFound->second;
+      if (leaf == "enabled") {
+        return "Enable or disable the " + subject + ".";
+      }
+      if (leaf == "duration_ms") {
+        return "Duration of the " + subject + " in milliseconds.";
+      }
+      if (leaf == "curve") {
+        return "Animation curve for the " + subject + ".";
+      }
+      if (leaf == "workspace_curve") {
+        return "Curve used when workspace previews change in the overview.";
+      }
+      if (leaf == "effect") {
+        return "Optional effect preset for the " + subject + ".";
+      }
+      if (leaf == "scale") {
+        return "Scale factor used by the " + subject + ".";
+      }
+      if (leaf == "style") {
+        return "Visual style of the " + subject + ".";
+      }
+      if (leaf == "dim") {
+        return "Dim amount used by the " + subject + ".";
+      }
+      if (leaf == "blur") {
+        return "Blur the background behind the " + subject + ".";
+      }
+      if (leaf == "blur_strength") {
+        return "Blur strength behind the " + subject + ".";
+      }
+      return "Controls the " + subject + ".";
+    }
+
+    if (p.starts_with("output.<name>.")) {
+      static const std::unordered_map<std::string, std::string> kOutput{
+          {"enabled", "Show this display in the desktop layout."},
+          {"mode", "Resolution and refresh rate used by this display."},
+          {"position", "X and Y position of this display in the desktop layout."},
+          {"scale", "Scale factor applied to this display."},
+          {"transform", "Rotation or flip applied to this display."},
+          {"vrr", "Variable refresh rate policy for this display."},
+          {"hdr", "HDR mode for this display."},
+          {"bit_depth", "Color bit depth output for this display."},
+          {"workspaces", "How this display manages its workspaces."},
+          {"min_workspaces", "Minimum number of dynamic workspaces on this display."},
+          {"cyclic_workspaces", "Wrap workspace switching at the first and last workspace."},
+          {"focus_at_startup", "Focus this display when the session starts."},
+          {"direct_scanout", "Allow direct scanout for fullscreen windows when possible."},
+          {"tearing", "Allow tearing for fullscreen games."},
+          {"color_profile", "Color profile source used by this display."},
+          {"sdr_gamut", "SDR color gamut used for this display."},
+          {"sdr_transfer", "SDR transfer function used for this display."},
+          {"sdr_white", "SDR white level in nits."},
+          {"screen_effect", "Effect preset applied to this display."},
+          {"screen_cast_effect", "Effect preset used while this display is captured."},
+          {"workspace_axis", "Direction workspaces are arranged on this display."},
+          {"layout.mode", "Layout used on this display."},
+          {"layout.scrolling.default_extent_fraction", "Default column width for scrolling on this display."},
+      };
+      if (const auto found = kOutput.find(leaf); found != kOutput.end()) {
+        return found->second;
+      }
+    }
+
+    if (p.starts_with("colors.")) {
+      return "Theme color for " + pathPhrase(std::string_view(p).substr(std::string_view("colors.").size())) + ".";
+    }
+
+    if (p.starts_with("effects.")) {
+      static const std::unordered_map<std::string, std::string> kEffects{
+          {"border", "Effect preset or pool for focused window borders."},
+          {"border_unfocused", "Draw the border effect on eligible unfocused windows."},
+          {"cursor", "Effect preset applied to the cursor."},
+          {"in_capture", "Include effects in screencopy and image-copy captures."},
+          {"max_fps", "Maximum frame rate for animated effects; 0 uses no custom limit."},
+          {"screen", "Effect preset applied to the whole screen."},
+          {"screen_cast", "Effect preset applied while an output is captured."},
+          {"window", "Effect preset applied to windows."},
+      };
+      if (const auto found = kEffects.find(leaf); found != kEffects.end()) {
+        return found->second;
+      }
+      if (p.starts_with("effects.pool.")) {
+        return "Reusable pool of effect presets.";
+      }
+      if (p.starts_with("effects.preset.")) {
+        return "Custom effect preset configuration.";
+      }
+    }
+
+    if (p.starts_with("window_rule[].")) {
+      return "Window rule override for " + pathPhrase(std::string_view(p).substr(std::string_view("window_rule[].").size())) + ".";
+    }
+    if (p.starts_with("workspace[].")) {
+      return "Workspace rule override for " + pathPhrase(std::string_view(p).substr(std::string_view("workspace[].").size())) + ".";
+    }
+    if (p.starts_with("layer_rule[].")) {
+      return "Layer rule override for " + pathPhrase(std::string_view(p).substr(std::string_view("layer_rule[].").size())) + ".";
+    }
+    if (p.starts_with("scratchpad[].")) {
+      return "Scratchpad setting for " + pathPhrase(std::string_view(p).substr(std::string_view("scratchpad[].").size())) + ".";
+    }
+    if (p.starts_with("security_context_rule[].")) {
+      return "Security context rule setting for "
+          + pathPhrase(std::string_view(p).substr(std::string_view("security_context_rule[].").size())) + ".";
+    }
+    if (p.starts_with("keybinds.")) {
+      if (p.ends_with(".action")) {
+        return "Action executed by this keybind.";
+      }
+      if (p.ends_with(".allow_when_inhibited")) {
+        return "Allow this keybind while shortcuts are inhibited.";
+      }
+      if (p.ends_with(".allow_when_locked")) {
+        return "Allow this keybind while the session is locked.";
+      }
+      if (p.ends_with(".cooldown_ms")) {
+        return "Minimum time between repeated triggers in milliseconds.";
+      }
+      if (p.ends_with(".release")) {
+        return "Trigger when the keys are released instead of pressed.";
+      }
+      if (p.ends_with(".repeat")) {
+        return "Repeat this keybind while the keys are held.";
+      }
+      if (p.ends_with(".submap")) {
+        return "Keybind submap that must be active for this binding.";
+      }
+      return "Keybind definition.";
+    }
+    if (p.starts_with("environment.")) {
+      return "Environment variable passed to applications started by Umbriel.";
+    }
+    if (p.starts_with("global_shortcuts.")) {
+      return "Keybinding override for a portal global shortcut.";
+    }
+
+    static const std::unordered_map<std::string, std::string> kExtra{
+        {"appearance.corner_shape", "Corner shape used for rounded window corners."},
+        {"appearance.tab_bar.attach", "Attach the tab bar to the window frame."},
+        {"workspaces.skip_empty", "Skip empty workspaces when switching."},
+        {"overview.switcher.colorize_icons", "Show colorized icons in the window switcher."},
+        {"overview.switcher.current_workspace_only", "Show only windows on the current workspace."},
+        {"overview.switcher.mru", "Order switcher entries by most recently used."},
+        {"overview.switcher.show_all_outputs", "Include windows from all outputs in the switcher."},
+        {"overview.switcher.show_app_icon", "Show application icons in the switcher."},
+        {"overview.switcher.show_caption", "Show window captions in the switcher."},
+        {"overview.switcher.show_count", "Show the number of windows in each switcher group."},
+        {"overview.switcher.style", "Visual style of the window switcher."},
+        {"input.mouse.scroll_factor.horizontal", "Horizontal scroll factor for the mouse."},
+        {"input.mouse.scroll_factor.vertical", "Vertical scroll factor for the mouse."},
+        {"input.touchpad.scroll_factor.horizontal", "Horizontal scroll factor for the touchpad."},
+        {"input.touchpad.scroll_factor.vertical", "Vertical scroll factor for the touchpad."},
+        {"input.cursor.theme", "Cursor theme used for this pointer."},
+        {"input.cursor.size", "Cursor size in pixels."},
+        {"general.mod_key", "Modifier used as the Mod placeholder in keybinds."},
+        {"general.xwayland", "Start Xwayland lazily for X11 applications."},
+        {"general.xwayland_primary_output", "Output treated as primary by Xwayland."},
+        {"general.xwayland_native_resolution", "Expose physical resolution to X11 apps on scaled outputs."},
+        {"general.xwayland_xsettings", "Share scale and cursor settings with X11 apps via XSETTINGS."},
+        {"general.nvidia_sync_workaround", "Wait for GPU completion on composed NVIDIA outputs."},
+        {"general.show_cheatsheet", "Show the keybind cheatsheet when Umbriel starts."},
+        {"general.focus_on_activate", "Let activation requests focus and reveal their target window."},
+        {"general.attach_modal_dialogs", "Keep dialog windows attached to their parent."},
+        {"general.honor_restored_maximize", "Accept maximize requests made while a window opens."},
+        {"general.autostart", "Programs started when Umbriel launches."},
+        {"events.lid_close", "Command run when the laptop lid closes."},
+        {"events.lid_open", "Command run when the laptop lid opens."},
+        {"screencast.disable_dynamic_confirmation",
+         "Apply screencast target changes immediately without a confirmation prompt."},
+        {"screenshot.confirm_region", "Ask for confirmation after selecting a capture region."},
+        {"screenshot.copy_to_clipboard", "Copy screenshots to the clipboard."},
+        {"screenshot.freeze_screen", "Freeze the screen while selecting a region."},
+        {"screenshot.path", "File path pattern for saved screenshots."},
+        {"screenshot.save_to_file", "Save screenshots to disk."},
+        {"screenshot.show_region_dimensions", "Show selection dimensions while capturing a region."},
+        {"screenshot.show_region_hint", "Show instructions and shortcuts during region selection."},
+        {"drm.ignored_devices", "DRM devices Umbriel ignores at startup."},
+        {"drm.ignored_pci_addresses", "PCI addresses of DRM devices Umbriel ignores."},
+        {"include.files", "Additional configuration files included by Umbriel."},
+        {"include.optional.files", "Optional configuration files included when present."},
+    };
+    if (const auto found = kExtra.find(p); found != kExtra.end()) {
+      return found->second;
+    }
+    if (p.starts_with("input.device[].")) {
+      return "Per-device override for " + lowerFirst(std::string(label)) + ".";
+    }
+    return "Controls " + lowerFirst(std::string(label)) + ".";
+  }
+
   std::string autoUnit(std::string_view path) {
     const std::size_t dot = path.rfind('.');
     const std::string_view leaf = dot == std::string_view::npos ? path : path.substr(dot + 1);
@@ -878,10 +1140,11 @@ namespace schema_meta {
       label.erase(label.size() - 3);
       unit = "px";
     }
+    std::string description = autoDescription(path, label);
     return {
         .label = std::move(label),
         .unit = std::move(unit),
-        .description = {},
+        .description = std::move(description),
     };
   }
 
