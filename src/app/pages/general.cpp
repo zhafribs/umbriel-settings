@@ -175,9 +175,24 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
   if (compositor != nullptr && (!m_showOverriddenOnly || m_store.contains("general.mod_key"))) {
     const bool overridden = m_store.contains("general.mod_key");
     const std::optional<std::string> modKey = effectiveModKey();
-    std::size_t selected = 0;
-    if (modKey.has_value() && !modKey->empty()) {
-      selected = StringUtils::equalsInsensitive(*modKey, "alt") ? 2 : 1;
+    std::vector<std::string> modValues = {"Super", "Alt", "Ctrl", "Shift"};
+    if (const schema::Option* option = m_schema.find("general.mod_key");
+        option != nullptr && !option->values.empty()) {
+      modValues = option->values;
+    }
+    if (modKey.has_value() && !modKey->empty()
+        && std::ranges::none_of(modValues, [&modKey](const std::string& value) {
+          return StringUtils::equalsInsensitive(value, *modKey);
+        })) {
+      modValues.push_back(*modKey);
+    }
+    std::vector<std::string> modOptions = {"Automatic"};
+    std::size_t selectedMod = 0;
+    for (std::size_t i = 0; i < modValues.size(); ++i) {
+      modOptions.push_back(modValues[i]);
+      if (modKey.has_value() && !modKey->empty() && StringUtils::equalsInsensitive(modValues[i], *modKey)) {
+        selectedMod = i + 1;
+      }
     }
 
     auto row = ui::row({
@@ -194,11 +209,13 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
         .flexGrow = 1.0F,
     });
     text->addChild(makeLabel(
-        "Modifier key", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+        "Mod key", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
     ));
     text->addChild(ui::label({
-        .text = "The key represented by Mod in keybinds. Automatic removes the managed override and follows "
-                "the base config or Umbriel's default.",
+        .text = "Mod in keybinds is a placeholder, not a physical key. For example, Mod+T uses this "
+                "modifier. Automatic lets Umbriel choose: Super in a normal session, Alt when nested. "
+                "Active now: "
+            + (modKey.has_value() && !modKey->empty() ? *modKey : std::string("Automatic")),
         .fontSize = Style::fontSizeCaption * scale,
         .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
         .maxLines = 5,
@@ -226,19 +243,22 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
           .onClick = [this]() { setModKey({}); },
       }));
     }
-    actions->addChild(ui::segmented({
-        .options = std::vector<ui::SegmentedOption>{
-            {.label = "Automatic"},
-            {.label = "Super"},
-            {.label = "Alt"},
-        },
-        .selectedIndex = selected,
-        .fontSize = Style::fontSizeCaption * scale,
-        .scale = scale,
-        .compact = true,
+    const std::vector<std::string> choices = modValues;
+    actions->addChild(ui::select({
+        .options = modOptions,
+        .selectedIndex = selectedMod,
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .glyphSize = Style::fontSizeBody * scale,
         .enabled = m_store.loaded(),
-        .onChange = [this](std::size_t index) {
-          setModKey(index == 0 ? std::string_view{} : index == 1 ? std::string_view("Super") : std::string_view("Alt"));
+        .width = 190.0F * scale,
+        .height = Style::controlHeight * scale,
+        .onSelectionChanged = [this, choices](std::size_t index, std::string_view /*label*/) {
+          if (index == 0 || index > choices.size()) {
+            setModKey({});
+          } else {
+            setModKey(choices[index - 1]);
+          }
         },
     }));
     row->addChild(std::move(actions));
@@ -277,7 +297,7 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
           colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
       ));
       text->addChild(makeLabel(
-          "Output name Xwayland treats as primary; empty uses the compositor default.",
+          "Output name Xwayland treats as primary; Automatic uses the compositor default.",
           Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
       ));
       row->addChild(std::move(text));
@@ -306,30 +326,46 @@ std::unique_ptr<Node> SettingsWindow::buildGeneralPage(Renderer& renderer, float
             },
         }));
       }
-      actions->addChild(ui::input({
-          .value = value,
-          .placeholder = "e.g. eDP-1",
+      std::vector<std::string> outputChoices;
+      for (const umbriel::Output& output : m_state.outputs) {
+        outputChoices.push_back(output.name);
+      }
+      if (!value.empty()
+          && std::ranges::none_of(outputChoices, [&value](const std::string& name) {
+            return StringUtils::equalsInsensitive(name, value);
+          })) {
+        outputChoices.push_back(value);
+      }
+      std::vector<std::string> outputOptions = {"Automatic"};
+      std::size_t selectedOutput = 0;
+      for (std::size_t i = 0; i < outputChoices.size(); ++i) {
+        outputOptions.push_back(outputChoices[i]);
+        if (!value.empty() && StringUtils::equalsInsensitive(outputChoices[i], value)) {
+          selectedOutput = i + 1;
+        }
+      }
+      actions->addChild(ui::select({
+          .options = outputOptions,
+          .selectedIndex = selectedOutput,
           .fontSize = Style::fontSizeBody * scale,
           .controlHeight = Style::controlHeight * scale,
-          .horizontalPadding = Style::spaceSm * scale,
-          .clearButtonEnabled = true,
-          .width = 180.0F * scale,
+          .glyphSize = Style::fontSizeBody * scale,
+          .enabled = m_store.loaded(),
+          .width = 190.0F * scale,
           .height = Style::controlHeight * scale,
-          .onSubmit = [this](const std::string& next) {
+          .onSelectionChanged = [this, outputChoices](std::size_t index, std::string_view /*label*/) {
             if (!m_store.loaded()) {
               return;
             }
-            const std::string trimmed = StringUtils::trim(next);
-            if (trimmed.empty()) {
+            if (index == 0 || index > outputChoices.size()) {
               (void)m_store.remove("general.xwayland_primary_output");
             } else {
-              m_store.setString("general.xwayland_primary_output", trimmed);
+              m_store.setString("general.xwayland_primary_output", outputChoices[index - 1]);
             }
             m_applyNotice.clear();
             m_applyNoticeError = false;
             requestRebuild();
           },
-          .submitOnFocusLoss = true,
       }));
       row->addChild(std::move(actions));
       compositor->addChild(std::move(row));

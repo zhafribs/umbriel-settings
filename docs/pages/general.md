@@ -2,8 +2,8 @@
 
 `umbriel-settings --page general` opens the first live page. It manages:
 
-- Modifier key (`Mod`)
-- Xwayland and its advanced variants
+- The physical key behind `Mod` in keybinds (`general.mod_key`): Automatic, Super, Alt, Ctrl, or Shift. `Mod` is a placeholder, not a physical key.
+- Xwayland and its advanced variants, with the primary Xwayland output chosen from connected outputs
 - Cheatsheet, focus-on-activate, modal-dialog attachment, restored maximize
 - NVIDIA synchronization workaround
 
