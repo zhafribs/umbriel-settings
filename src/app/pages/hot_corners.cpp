@@ -186,13 +186,66 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
       }
     }
   } else {
-    auto overview = addSection(*page, "Corner overview", scale);
-    overview->addChild(makeLabel(
-        "Each corner can run an action after its own delay. Select a corner to edit it below.",
+    const float previewWidth = 700.0F * scale;
+    const float previewHeight = 280.0F * scale;
+    const float hotspotWidth = 196.0F * scale;
+    const float hotspotHeight = 88.0F * scale;
+    const float inset = 16.0F * scale;
+
+    Flex* card = addSection(*page, "Desktop corners", scale);
+    card->addChild(makeLabel(
+        "Click a corner in the desktop preview or use the corner buttons below, then adjust its settings here.",
         Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
     ));
 
-    const auto buildTile = [&](const Corner& corner, std::size_t index) {
+    auto preview = ui::box({
+        .fill = colorSpecFromRole(ColorRole::SurfaceContainer, 0.28F),
+        .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.35F),
+        .borderWidth = 1.0F * scale,
+        .radius = Style::scaledRadiusLg(scale),
+        .width = previewWidth,
+        .height = previewHeight,
+    });
+    preview->setClipChildren(true);
+
+    for (float gx = 70.0F * scale; gx < previewWidth; gx += 70.0F * scale) {
+      auto line = ui::box({
+          .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.08F),
+          .width = 1.0F * scale,
+          .height = previewHeight,
+      });
+      line->setPosition(gx, 0.0F);
+      preview->addChild(std::move(line));
+    }
+    for (float gy = 70.0F * scale; gy < previewHeight; gy += 70.0F * scale) {
+      auto line = ui::box({
+          .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.08F),
+          .width = previewWidth,
+          .height = 1.0F * scale,
+      });
+      line->setPosition(0.0F, gy);
+      preview->addChild(std::move(line));
+    }
+
+    auto previewHint = ui::column({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::Center,
+        .gap = Style::spaceXs * scale,
+        .width = previewWidth,
+        .height = previewHeight,
+    });
+    previewHint->addChild(ui::glyph({
+        .glyph = "device-desktop",
+        .glyphSize = Style::fontSizeHeader * scale,
+        .color = colorSpecFromRole(ColorRole::OutlineVariant, 0.8F),
+    }));
+    previewHint->addChild(makeLabel(
+        "Desktop preview", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    preview->addChild(std::move(previewHint));
+
+    for (std::size_t index = 0; index < kCorners.size(); ++index) {
+      const Corner& corner = kCorners[index];
       const std::string base = corner.prefix;
       const bool enabled = effectiveValue(base + "enabled").is_boolean()
           ? effectiveValue(base + "enabled").get<bool>()
@@ -204,108 +257,111 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
           ? effectiveValue(base + "action").get<std::string>()
           : std::string();
       const bool selected = selectedCorner == index;
+      const bool right = index == 1 || index == 3;
+      const bool bottom = index >= 2;
 
-      auto tile = ui::column({
-          .align = FlexAlign::Stretch,
-          .gap = Style::spaceXs * scale,
-          .padding = Style::spaceSm * scale,
-          .fill = colorSpecFromRole(selected ? ColorRole::PrimaryContainer : ColorRole::SurfaceContainerHighest,
-                                    selected ? 0.34F : 0.20F),
-          .radius = Style::scaledRadiusMd(scale),
-          .border = colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::OutlineVariant,
-                                      selected ? 0.85F : 0.26F),
-          .borderWidth = (selected ? 1.5F : 1.0F) * scale,
-          .minHeight = 118.0F * scale,
-          .flexGrow = 1.0F,
+      auto hotspot = ui::inputArea({});
+      hotspot->setPosition(right ? previewWidth - inset - hotspotWidth : inset,
+                           bottom ? previewHeight - inset - hotspotHeight : inset);
+      hotspot->setSize(hotspotWidth, hotspotHeight);
+      hotspot->setZIndex(10);
+      hotspot->setAcceptedButtons(InputArea::buttonMask(BTN_LEFT));
+      hotspot->setOnPress([this, id = std::string(corner.id)](const InputArea::PointerData& data) {
+        if (data.button == BTN_LEFT && !data.pressed) {
+          m_pageTabs[Page::HotCorners] = id;
+          requestRebuild();
+        }
       });
-      auto tileHeader = ui::row({
+
+      hotspot->addChild(ui::box({
+          .fill = colorSpecFromRole(selected ? ColorRole::PrimaryContainer : ColorRole::SurfaceContainerHighest,
+                                    selected ? 0.42F : 0.42F),
+          .border = colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::OutlineVariant,
+                                      selected ? 0.95F : 0.35F),
+          .borderWidth = (selected ? 2.0F : 1.0F) * scale,
+          .radius = Style::scaledRadiusMd(scale),
+          .width = hotspotWidth,
+          .height = hotspotHeight,
+      }));
+
+      auto content = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = 2.0F * scale,
+          .padding = Style::spaceSm * scale,
+          .width = hotspotWidth,
+          .height = hotspotHeight,
+      });
+      auto header = ui::row({
           .align = FlexAlign::Center,
           .gap = Style::spaceXs * scale,
           .fillWidth = true,
       });
-      tileHeader->addChild(ui::glyph({
+      header->addChild(ui::glyph({
           .glyph = corner.glyph,
-          .glyphSize = Style::fontSizeTitle * scale,
+          .glyphSize = Style::fontSizeBody * scale,
           .color = colorSpecFromRole(selected ? ColorRole::Primary : ColorRole::OnSurfaceVariant),
       }));
       auto title = makeLabel(
-          corner.title, Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+          corner.title, Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
       );
       title->setFlexGrow(1.0F);
-      tileHeader->addChild(std::move(title));
-      tileHeader->addChild(makeBadge(
-          enabled ? "Enabled" : "Disabled",
+      header->addChild(std::move(title));
+      header->addChild(makeBadge(
+          enabled ? "On" : "Off",
           colorSpecFromRole(enabled ? ColorRole::Primary : ColorRole::SurfaceContainerHighest,
-                            enabled ? 0.22F : 0.65F),
+                            enabled ? 0.24F : 0.65F),
           colorSpecFromRole(enabled ? ColorRole::Primary : ColorRole::OnSurfaceVariant), scale
       ));
-      tile->addChild(std::move(tileHeader));
-
+      content->addChild(std::move(header));
       auto actionLabel = makeLabel(
-          action.empty() ? "No action set" : action, Style::fontSizeCaption * scale,
+          action.empty() ? "No action" : action, Style::fontSizeMini * scale,
           colorSpecFromRole(action.empty() ? ColorRole::OnSurfaceVariant : ColorRole::OnSurface),
           action.empty() ? FontWeight::Normal : FontWeight::SemiBold
       );
-      actionLabel->setMaxLines(2);
+      actionLabel->setMaxLines(1);
       actionLabel->setEllipsize(TextEllipsize::End);
       actionLabel->setTooltip(action.empty() ? std::string("No action set") : action);
-      tile->addChild(std::move(actionLabel));
-      tile->addChild(makeLabel(
-          std::format("{} ms delay", delay), Style::fontSizeMini * scale,
-          colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      content->addChild(std::move(actionLabel));
+      content->addChild(makeLabel(
+          std::format("{} ms", delay), Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
       ));
-      auto actions = ui::row({
-          .align = FlexAlign::Center,
-          .gap = Style::spaceXs * scale,
-          .fillWidth = true,
-      });
-      actions->addChild(ui::spacer());
-      actions->addChild(ui::button({
-          .text = selected ? "Editing" : "Edit",
-          .fontSize = Style::fontSizeMini * scale,
-          .variant = selected ? ButtonVariant::Primary : ButtonVariant::Secondary,
-          .minHeight = Style::controlHeightSm * scale,
-          .paddingV = Style::spaceXs * scale,
-          .paddingH = Style::spaceSm * scale,
-          .radius = Style::scaledRadiusMd(scale),
-          .onClick = [this, id = std::string(corner.id)]() {
-            m_pageTabs[Page::HotCorners] = id;
-            requestRebuild();
-          },
-      }));
-      tile->addChild(std::move(actions));
-      return tile;
-    };
+      hotspot->addChild(std::move(content));
+      preview->addChild(std::move(hotspot));
+    }
+    card->addChild(std::move(preview));
 
-    auto grid = ui::column({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceSm * scale,
-        .fillWidth = true,
-    });
-    auto topRow = ui::row({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceSm * scale,
-        .fillWidth = true,
-    });
-    topRow->addChild(buildTile(kCorners[0], 0));
-    topRow->addChild(buildTile(kCorners[1], 1));
-    auto bottomRow = ui::row({
-        .align = FlexAlign::Stretch,
-        .gap = Style::spaceSm * scale,
-        .fillWidth = true,
-    });
-    bottomRow->addChild(buildTile(kCorners[2], 2));
-    bottomRow->addChild(buildTile(kCorners[3], 3));
-    grid->addChild(std::move(topRow));
-    grid->addChild(std::move(bottomRow));
-    overview->addChild(std::move(grid));
+    std::vector<TabDefinition> cornerTabs;
+    cornerTabs.reserve(kCorners.size());
+    for (const Corner& corner : kCorners) {
+      cornerTabs.push_back(TabDefinition{.id = corner.id, .label = corner.title});
+    }
+    card->addChild(buildPillRow(
+        cornerTabs, cornerIds[std::min<std::size_t>(selectedCorner, cornerIds.size() - 1)], scale,
+        [this](std::string id) {
+          m_pageTabs[Page::HotCorners] = std::move(id);
+          requestRebuild();
+        }
+    ));
 
+    card->addChild(ui::separator({}));
     const Corner& corner = kCorners[std::min<std::size_t>(selectedCorner, kCorners.size() - 1)];
-    Flex* editor = addPageSection(
-        *page, nullptr, std::string("Edit ") + corner.title, corner.id, expanded, scale, false
-    );
+    auto editorHeader = ui::row({
+        .align = FlexAlign::Center,
+        .gap = Style::spaceXs * scale,
+        .fillWidth = true,
+    });
+    editorHeader->addChild(ui::glyph({
+        .glyph = corner.glyph,
+        .glyphSize = Style::fontSizeTitle * scale,
+        .color = colorSpecFromRole(ColorRole::Primary),
+    }));
+    editorHeader->addChild(makeLabel(
+        std::string("Edit ") + corner.title, Style::fontSizeTitle * scale,
+        colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+    ));
+    card->addChild(std::move(editorHeader));
     for (const schema::Option* option : rowsFor(corner)) {
-      addRow(*editor, *option);
+      addRow(*card, *option);
       ++visibleRows;
     }
   }

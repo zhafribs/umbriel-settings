@@ -2,7 +2,8 @@
 
 `umbriel-settings --page hotcorners` configures the four screen corners.
 
-- The page opens with a four-corner overview showing each corner's enabled state, action, and delay; select **Edit** to change a corner below.
+- The page opens with a desktop preview showing all four corners. Click a corner in the preview or use the corner buttons to edit it below.
+- The earlier card overview is preserved as the `hot-corner-1` git tag.
 - Each corner has an enabled toggle, a delay in milliseconds, and an action string.
 - Actions accept the same Umbriel action syntax as keybinds, including `spawn <command>`.
 - Disabled corners do nothing, and an empty action is ignored even when the corner is enabled.
