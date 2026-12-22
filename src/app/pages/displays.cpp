@@ -213,7 +213,7 @@ void SettingsWindow::refreshEnvironment() {
 }
 
 
-std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
+std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale, float canvasWidth) {
   struct CanvasItem {
     std::string name;
     std::string description;
@@ -266,49 +266,6 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
     });
   }
 
-  auto canvas = ui::box({
-      .fill = colorSpecFromRole(ColorRole::SurfaceContainer, 0.26F),
-      .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.35F),
-      .borderWidth = 1.0F * scale,
-      .radius = Style::scaledRadiusLg(scale),
-      .width = kCanvasWidth * scale,
-      .height = kCanvasHeight * scale,
-  });
-  canvas->setClipChildren(true);
-
-  for (float gx = 64.0F * scale; gx < kCanvasWidth * scale; gx += 64.0F * scale) {
-    auto line = ui::box({
-        .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.10F),
-        .width = 1.0F * scale,
-        .height = kCanvasHeight * scale,
-    });
-    line->setPosition(gx, 0.0F);
-    canvas->addChild(std::move(line));
-  }
-  for (float gy = 64.0F * scale; gy < kCanvasHeight * scale; gy += 64.0F * scale) {
-    auto line = ui::box({
-        .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.10F),
-        .width = kCanvasWidth * scale,
-        .height = 1.0F * scale,
-    });
-    line->setPosition(0.0F, gy);
-    canvas->addChild(std::move(line));
-  }
-
-  if (items.empty()) {
-    auto empty = ui::column({
-        .align = FlexAlign::Center,
-        .justify = FlexJustify::Center,
-        .width = kCanvasWidth * scale,
-        .height = kCanvasHeight * scale,
-    });
-    empty->addChild(makeLabel(
-        "No displays detected", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    canvas->addChild(std::move(empty));
-    return canvas;
-  }
-
   float minX = std::numeric_limits<float>::max();
   float minY = std::numeric_limits<float>::max();
   float maxX = std::numeric_limits<float>::lowest();
@@ -319,18 +276,63 @@ std::unique_ptr<Node> SettingsWindow::buildDisplayArrangement(float scale) {
     maxX = std::max(maxX, static_cast<float>(item.x) + item.width);
     maxY = std::max(maxY, static_cast<float>(item.y) + item.height);
   }
+  const float modelWidth = items.empty() ? 1920.0F : std::max(1.0F, maxX - minX);
+  const float modelHeight = items.empty() ? 1080.0F : std::max(1.0F, maxY - minY);
+  const float baseWidth = canvasWidth / scale;
+  const float canvasHeight = std::clamp(baseWidth * modelHeight / modelWidth, 240.0F, 520.0F) * scale;
 
-  const float modelWidth = std::max(1.0F, maxX - minX);
-  const float modelHeight = std::max(1.0F, maxY - minY);
-  const float availableWidth = std::max(1.0F, kCanvasWidth * scale - 2.0F * kCanvasPadding * scale);
-  const float availableHeight = std::max(1.0F, kCanvasHeight * scale - 2.0F * kCanvasPadding * scale);
+  auto canvas = ui::box({
+      .fill = colorSpecFromRole(ColorRole::SurfaceContainer, 0.26F),
+      .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.35F),
+      .borderWidth = 1.0F * scale,
+      .radius = Style::scaledRadiusLg(scale),
+      .width = canvasWidth,
+      .height = canvasHeight,
+  });
+  canvas->setClipChildren(true);
+
+  for (float gx = 64.0F * scale; gx < canvasWidth; gx += 64.0F * scale) {
+    auto line = ui::box({
+        .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.10F),
+        .width = 1.0F * scale,
+        .height = canvasHeight,
+    });
+    line->setPosition(gx, 0.0F);
+    canvas->addChild(std::move(line));
+  }
+  for (float gy = 64.0F * scale; gy < canvasHeight; gy += 64.0F * scale) {
+    auto line = ui::box({
+        .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.10F),
+        .width = canvasWidth,
+        .height = 1.0F * scale,
+    });
+    line->setPosition(0.0F, gy);
+    canvas->addChild(std::move(line));
+  }
+
+  if (items.empty()) {
+    auto empty = ui::column({
+        .align = FlexAlign::Center,
+        .justify = FlexJustify::Center,
+        .width = canvasWidth,
+        .height = canvasHeight,
+    });
+    empty->addChild(makeLabel(
+        "No displays detected", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+    canvas->addChild(std::move(empty));
+    return canvas;
+  }
+
+  const float availableWidth = std::max(1.0F, canvasWidth - 2.0F * kCanvasPadding * scale);
+  const float availableHeight = std::max(1.0F, canvasHeight - 2.0F * kCanvasPadding * scale);
   const float canvasScale = std::clamp(
       std::min(availableWidth / modelWidth, availableHeight / modelHeight), 0.02F * scale, 0.65F * scale
   );
   const float contentWidth = modelWidth * canvasScale;
   const float contentHeight = modelHeight * canvasScale;
-  const float originX = (kCanvasWidth * scale - contentWidth) / 2.0F;
-  const float originY = (kCanvasHeight * scale - contentHeight) / 2.0F;
+  const float originX = (canvasWidth - contentWidth) / 2.0F;
+  const float originY = (canvasHeight - contentHeight) / 2.0F;
 
   const auto snapPosition = [items, canvasScale](std::string_view name, int x, int y, float width, float height) {
     const float threshold = kSnapDistance / std::max(0.01F, canvasScale);
@@ -535,7 +537,7 @@ std::unique_ptr<Node> SettingsWindow::buildDisplaysPage(Renderer& renderer, floa
       Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
   ));
   arrangement->addChild(std::move(arrangementSummary));
-  arrangement->addChild(buildDisplayArrangement(scale));
+  arrangement->addChild(buildDisplayArrangement(scale, responsiveContentWidth(m_sceneWidth, scale)));
 
   if (m_state.outputs.empty()) {
     Flex* empty = addSection(*page, "No outputs", scale);

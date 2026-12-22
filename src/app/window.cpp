@@ -412,7 +412,8 @@ void SettingsWindow::prepareFrame(bool /*needsUpdate*/, bool needsLayout) {
   const bool firstBuild = m_sceneRoot == nullptr;
   const bool sizeChanged = !firstBuild && (m_lastWidth != floatWidth || m_lastHeight != floatHeight);
 
-  if (firstBuild || m_rebuildRequested || (sizeChanged && m_activePage == Page::HotCorners)) {
+  if (firstBuild || m_rebuildRequested
+      || (sizeChanged && (m_activePage == Page::HotCorners || m_activePage == Page::Displays))) {
     buildScene(floatWidth, floatHeight);
     m_lastWidth = floatWidth;
     m_lastHeight = floatHeight;

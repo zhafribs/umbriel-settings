@@ -139,7 +139,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildCursorsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildDefaultAppsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildDisplaysPage(Renderer& renderer, float scale, Flex& header);
-  [[nodiscard]] std::unique_ptr<Node> buildDisplayArrangement(float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildDisplayArrangement(float scale, float canvasWidth);
   [[nodiscard]] std::unique_ptr<Node> buildAdvancedPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildSearchResults(float scale);
   [[nodiscard]] bool pageMatchesSearch(const PageInfo& info) const;
