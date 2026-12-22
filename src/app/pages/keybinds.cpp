@@ -1,6 +1,10 @@
 #include "app/window_internal.h"
 
+#include "core/system/command.h"
+
 #include <algorithm>
+#include <cstdlib>
+#include <filesystem>
 #include <format>
 #include <string>
 #include <string_view>
@@ -19,6 +23,51 @@ namespace {
       joined += label;
     }
     return joined;
+  }
+
+  std::string shellQuote(std::string_view value) {
+    std::string quoted = "'";
+    for (const char c : value) {
+      if (c == '\'') {
+        quoted += "'\\''";
+      } else {
+        quoted += c;
+      }
+    }
+    quoted += '\'';
+    return quoted;
+  }
+
+  std::filesystem::path keybindsFile(const std::filesystem::path& configPath) {
+    const std::filesystem::path candidate = configPath.parent_path() / "config.d" / "keybinds.toml";
+    std::error_code error;
+    if (std::filesystem::exists(candidate, error) && !error) {
+      return candidate;
+    }
+    return configPath;
+  }
+
+  std::string displayPath(const std::filesystem::path& path) {
+    std::string text = path.string();
+    if (const char* home = std::getenv("HOME"); home != nullptr && home[0] != '\0') {
+      const std::string prefix(home);
+      if (text == prefix) {
+        return "~";
+      }
+      if (text.starts_with(prefix + "/")) {
+        return "~" + text.substr(prefix.size());
+      }
+    }
+    return text;
+  }
+
+  void openKeybindsFile(const std::filesystem::path& path) {
+    const std::string quoted = shellQuote(path.string());
+    const command::Result spawned =
+        command::run({"umbriel", "msg", "spawn", "xdg-open " + quoted}, std::chrono::milliseconds(3000));
+    if (!spawned.ok()) {
+      (void)command::run({"xdg-open", path.string()}, std::chrono::milliseconds(1500));
+    }
   }
 
 } // namespace
@@ -160,10 +209,20 @@ std::unique_ptr<Node> SettingsWindow::buildKeybindsPage(
         colorSpecFromRole(ColorRole::Primary, 0.16F), colorSpecFromRole(ColorRole::Primary), scale
     ));
     summary->addChild(ui::spacer());
-    summary->addChild(makeLabel(
-        "Grouped by category · sorted by keybind stroke", Style::fontSizeCaption * scale,
-        colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
+    const std::filesystem::path keybindPath = keybindsFile(m_state.configPath);
+    summary->addChild(ui::button({
+        .text = displayPath(keybindPath),
+        .glyph = "file-text",
+        .fontSize = Style::fontSizeCaption * scale,
+        .glyphSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Outline,
+        .tooltip = "Open keybinds file in editor",
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .radius = Style::scaledRadiusMd(scale),
+        .onClick = [keybindPath]() { openKeybindsFile(keybindPath); },
+    }));
   }
   page->addChild(std::move(summary));
 

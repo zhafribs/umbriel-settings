@@ -16,6 +16,9 @@ effective keybindings reported by `umbriel config dump`.
   configuration action.
 - Search matches keybind, raw action, friendly action, options, and category
   name.
+- The summary row has a button showing the keybinds file path
+  (`~/.config/umbriel/config.d/keybinds.toml`, falling back to `config.toml`);
+  clicking it opens that file in the default editor.
 - Everything is read-only and never writes to the managed override files.
   Keybinds are owned by the base configuration or its includes, including
   Nix-managed configurations. Edit them there, then press **Reload**.
