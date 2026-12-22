@@ -186,11 +186,78 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
       }
     }
   } else {
-    const float previewWidth = 700.0F * scale;
-    const float previewHeight = 280.0F * scale;
-    const float hotspotWidth = 196.0F * scale;
+    struct PreviewDisplay {
+      std::string name;
+      std::string mode;
+      int x = 0;
+      int y = 0;
+      float width = 1920.0F;
+      float height = 1080.0F;
+    };
+    std::vector<PreviewDisplay> displays;
+    for (const umbriel::Output& output : m_state.outputs) {
+      if (!outputBool(output.name, "enabled", output.enabled)) {
+        continue;
+      }
+      const std::string mode = outputString(output.name, "mode").value_or(output.mode);
+      auto [modeWidth, modeHeight] = modeDimensions(mode);
+      if (modeWidth <= 0 || modeHeight <= 0) {
+        modeWidth = output.width;
+        modeHeight = output.height;
+      }
+      if (modeWidth <= 0 || modeHeight <= 0) {
+        continue;
+      }
+      const double outputScale = std::max(0.01, outputDouble(output.name, "scale", output.scale));
+      float logicalWidth = static_cast<float>(modeWidth) / static_cast<float>(outputScale);
+      float logicalHeight = static_cast<float>(modeHeight) / static_cast<float>(outputScale);
+      if (rotatedTransform(outputString(output.name, "transform").value_or(output.transform))) {
+        std::swap(logicalWidth, logicalHeight);
+      }
+      const auto [x, y] = outputPosition(output);
+      displays.push_back(PreviewDisplay{
+          .name = output.name,
+          .mode = mode,
+          .x = x,
+          .y = y,
+          .width = std::max(1.0F, logicalWidth),
+          .height = std::max(1.0F, logicalHeight),
+      });
+    }
+    if (displays.empty()) {
+      displays.push_back(PreviewDisplay{.name = "Desktop"});
+    }
+
+    float minX = std::numeric_limits<float>::max();
+    float minY = std::numeric_limits<float>::max();
+    float maxX = std::numeric_limits<float>::lowest();
+    float maxY = std::numeric_limits<float>::lowest();
+    for (const PreviewDisplay& display : displays) {
+      minX = std::min(minX, static_cast<float>(display.x));
+      minY = std::min(minY, static_cast<float>(display.y));
+      maxX = std::max(maxX, static_cast<float>(display.x) + display.width);
+      maxY = std::max(maxY, static_cast<float>(display.y) + display.height);
+    }
+    const float modelWidth = std::max(1.0F, maxX - minX);
+    const float modelHeight = std::max(1.0F, maxY - minY);
+
+    const float baseWidth = 700.0F;
+    const float baseHeight = std::clamp(baseWidth * modelHeight / modelWidth, 240.0F, 430.0F);
+    const float previewWidth = baseWidth * scale;
+    const float previewHeight = baseHeight * scale;
+    const float previewPadding = 22.0F * scale;
+    const float modelScale = std::min(
+        (previewWidth - 2.0F * previewPadding) / modelWidth,
+        (previewHeight - 2.0F * previewPadding) / modelHeight
+    );
+    const float contentWidth = modelWidth * modelScale;
+    const float contentHeight = modelHeight * modelScale;
+    const float contentLeft = (previewWidth - contentWidth) / 2.0F;
+    const float contentTop = (previewHeight - contentHeight) / 2.0F;
+    const float contentRight = contentLeft + contentWidth;
+    const float contentBottom = contentTop + contentHeight;
+    const float hotspotWidth = std::min(196.0F * scale, std::max(120.0F * scale, contentWidth * 0.31F));
     const float hotspotHeight = 88.0F * scale;
-    const float inset = 16.0F * scale;
 
     Flex* card = addSection(*page, "Desktop corners", scale);
     card->addChild(makeLabel(
@@ -208,18 +275,18 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
     });
     preview->setClipChildren(true);
 
-    for (float gx = 70.0F * scale; gx < previewWidth; gx += 70.0F * scale) {
+    for (float gx = 64.0F * scale; gx < previewWidth; gx += 64.0F * scale) {
       auto line = ui::box({
-          .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.08F),
+          .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.07F),
           .width = 1.0F * scale,
           .height = previewHeight,
       });
       line->setPosition(gx, 0.0F);
       preview->addChild(std::move(line));
     }
-    for (float gy = 70.0F * scale; gy < previewHeight; gy += 70.0F * scale) {
+    for (float gy = 64.0F * scale; gy < previewHeight; gy += 64.0F * scale) {
       auto line = ui::box({
-          .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.08F),
+          .fill = colorSpecFromRole(ColorRole::OutlineVariant, 0.07F),
           .width = previewWidth,
           .height = 1.0F * scale,
       });
@@ -227,22 +294,46 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
       preview->addChild(std::move(line));
     }
 
-    auto previewHint = ui::column({
-        .align = FlexAlign::Center,
-        .justify = FlexJustify::Center,
-        .gap = Style::spaceXs * scale,
-        .width = previewWidth,
-        .height = previewHeight,
-    });
-    previewHint->addChild(ui::glyph({
-        .glyph = "device-desktop",
-        .glyphSize = Style::fontSizeHeader * scale,
-        .color = colorSpecFromRole(ColorRole::OutlineVariant, 0.8F),
-    }));
-    previewHint->addChild(makeLabel(
-        "Desktop preview", Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
-    ));
-    preview->addChild(std::move(previewHint));
+    for (const PreviewDisplay& display : displays) {
+      const float x = contentLeft + (static_cast<float>(display.x) - minX) * modelScale;
+      const float y = contentTop + (static_cast<float>(display.y) - minY) * modelScale;
+      const float width = display.width * modelScale;
+      const float height = display.height * modelScale;
+      auto surface = ui::box({
+          .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.20F),
+          .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.30F),
+          .borderWidth = 1.0F * scale,
+          .radius = Style::scaledRadiusSm(scale),
+          .width = width,
+          .height = height,
+      });
+      surface->setPosition(x, y);
+      preview->addChild(std::move(surface));
+
+      auto caption = ui::column({
+          .align = FlexAlign::Center,
+          .justify = FlexJustify::Center,
+          .gap = 2.0F * scale,
+          .width = width,
+          .height = height,
+      });
+      caption->addChild(ui::glyph({
+          .glyph = "device-desktop",
+          .glyphSize = Style::fontSizeBody * scale,
+          .color = colorSpecFromRole(ColorRole::OutlineVariant, 0.9F),
+      }));
+      caption->addChild(makeLabel(
+          display.name, Style::fontSizeMini * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+      ));
+      if (const auto [modeWidth, modeHeight] = modeDimensions(display.mode); modeWidth > 0 && modeHeight > 0) {
+        caption->addChild(makeLabel(
+            std::format("{} × {}", modeWidth, modeHeight), Style::fontSizeMini * scale,
+            colorSpecFromRole(ColorRole::OnSurfaceVariant)
+        ));
+      }
+      caption->setPosition(x, y);
+      preview->addChild(std::move(caption));
+    }
 
     for (std::size_t index = 0; index < kCorners.size(); ++index) {
       const Corner& corner = kCorners[index];
@@ -261,8 +352,8 @@ std::unique_ptr<Node> SettingsWindow::buildHotCornersPage(Renderer& renderer, fl
       const bool bottom = index >= 2;
 
       auto hotspot = ui::inputArea({});
-      hotspot->setPosition(right ? previewWidth - inset - hotspotWidth : inset,
-                           bottom ? previewHeight - inset - hotspotHeight : inset);
+      hotspot->setPosition(right ? contentRight - hotspotWidth : contentLeft,
+                           bottom ? contentBottom - hotspotHeight : contentTop);
       hotspot->setSize(hotspotWidth, hotspotHeight);
       hotspot->setZIndex(10);
       hotspot->setAcceptedButtons(InputArea::buttonMask(BTN_LEFT));
