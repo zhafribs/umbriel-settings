@@ -268,6 +268,18 @@ namespace {
     expect(umbriel::parseKeybindsJson(R"({"effective": {}})").empty(), "missing keybinds table is empty");
   }
 
+  void testCursorEffectChoices() {
+    const std::vector<std::string> choices = umbriel::parseCursorEffectChoices(
+        R"({"cursor":{"name":"trail"},"presets":[{"name":"glow","kind":"cursor"},{"name":"pulse","kind":"border"},{"name":"trail","kind":"cursor"},{"name":"glow","kind":"cursor"}],"pools":[{"name":"tails","kind":"cursor"},{"name":"windows","kind":"window"}]})"
+    );
+    expect(
+        choices == std::vector<std::string>{"glow", "trail", "tails"},
+        "cursor effect choices keep cursor presets and pools"
+    );
+    expect(umbriel::parseCursorEffectChoices("not json").empty(), "bad effects JSON yields no choices");
+    expect(umbriel::parseCursorEffectChoices(R"({"presets":[]})").empty(), "empty effects list has no choices");
+  }
+
   void testKeybindDisplay() {
     using umbriel::KeybindCategory;
 
@@ -384,6 +396,7 @@ int main() {
   testBackupCollision(root);
   testNoctaliaPalette();
   testKeybindParsing();
+  testCursorEffectChoices();
   testKeybindDisplay();
   testApplySplit(root);
   testApply(root);

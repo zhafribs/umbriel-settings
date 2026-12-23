@@ -661,6 +661,8 @@ void SettingsWindow::syncCursorDraft() {
   m_cursorDraft.size = std::clamp(effective.size, 1, 512);
   m_cursorDraft.loadedTheme = effective.theme;
   m_cursorDraft.loadedSize = m_cursorDraft.size;
+  m_cursorDraft.effect = effective.effect;
+  m_cursorDraft.loadedEffect = effective.effect;
   m_cursorDraft.resetTheme = false;
   m_cursorDraft.resetAll = false;
 }

@@ -310,6 +310,24 @@ namespace umbriel {
       }
     }
 
+    const command::Result cursorEffectResult =
+        command::run({"umbriel", "config", "get", "effects.cursor", "--json"});
+    if (cursorEffectResult.ok() && !cursorEffectResult.out.empty()) {
+      try {
+        const nlohmann::json document = nlohmann::json::parse(cursorEffectResult.out);
+        if (const nlohmann::json* value = jsonValue(document, "value"); value != nullptr && value->is_string()) {
+          state.cursorEffect = value->get<std::string>();
+          state.cursorEffectKnown = true;
+        }
+      } catch (const nlohmann::json::exception&) {
+      }
+    }
+
+    const command::Result effectsResult = command::run({"umbriel", "effects", "--json"});
+    if (effectsResult.ok() && !effectsResult.out.empty()) {
+      state.cursorEffectChoices = parseCursorEffectChoices(effectsResult.out);
+    }
+
     if (state.compositorRunning) {
       const command::Result dumpResult = command::run({"umbriel", "config", "dump"});
       if (dumpResult.ok() && !dumpResult.out.empty()) {
@@ -319,6 +337,34 @@ namespace umbriel {
     }
 
     return state;
+  }
+
+  std::vector<std::string> parseCursorEffectChoices(std::string_view json) {
+    std::vector<std::string> choices;
+    try {
+      const nlohmann::json document = nlohmann::json::parse(json);
+      if (!document.is_object()) {
+        return choices;
+      }
+      for (const char* section : {"presets", "pools"}) {
+        const auto it = document.find(section);
+        if (it == document.end() || !it->is_array()) {
+          continue;
+        }
+        for (const nlohmann::json& entry : *it) {
+          if (!entry.is_object() || jsonString(entry, "kind") != "cursor") {
+            continue;
+          }
+          const std::string name = jsonString(entry, "name");
+          if (!name.empty() && std::ranges::find(choices, name) == choices.end()) {
+            choices.push_back(name);
+          }
+        }
+      }
+    } catch (const nlohmann::json::exception&) {
+      choices.clear();
+    }
+    return choices;
   }
 
   std::vector<Keybind> parseKeybindsJson(std::string_view json) {

@@ -2,6 +2,21 @@
 
 using namespace settings_ui;
 
+namespace {
+  std::string cursorEffectLabel(std::string_view name) {
+    if (name == "glow") {
+      return "Glow";
+    }
+    if (name == "trail") {
+      return "Trail";
+    }
+    if (name == "trail-path") {
+      return "Trail path";
+    }
+    return std::string(name);
+  }
+} // namespace
+
 std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float scale, Flex& header) {
   auto page = ui::column({
       .align = FlexAlign::Stretch,
@@ -12,8 +27,8 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
 
   header.addChild(buildPageHero(
       "mouse-2", "Cursors",
-      "Choose the pointer theme and size. Umbriel uses it directly, and GTK and GSettings are updated so "
-      "applications follow.",
+      "Choose the pointer theme, size, and effect. Umbriel uses it directly, and GTK and GSettings are updated "
+      "so applications follow.",
       scale
   ));
 
@@ -64,7 +79,7 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
     });
   };
 
-  if (effective.themeShadowed || effective.sizeShadowed) {
+  if (effective.themeShadowed || effective.sizeShadowed || effective.effectShadowed) {
     auto warning = ui::column({
         .align = FlexAlign::Stretch,
         .gap = Style::spaceXs * scale,
@@ -79,8 +94,8 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
         Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnErrorContainer), FontWeight::Bold
     ));
     warning->addChild(makeLabel(
-        "The base configuration or the file that owns the live cursor sets a different value. Edit that "
-        "file to change the live cursor; the managed Umbriel values remain stored here.",
+        "The base configuration or the file that owns the live cursor or effect sets a different value. Edit "
+        "that file to change the live value; the managed Umbriel values remain stored here.",
         Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnErrorContainer)
     ));
     page->addChild(std::move(warning));
@@ -353,6 +368,76 @@ std::unique_ptr<Node> SettingsWindow::buildCursorsPage(Renderer& renderer, float
           },
   }));
   sizeSection->addChild(std::move(sizeRow));
+
+  Flex* effectSection = addPageSection(*page, pillRow, "Cursor effect", "effect", expanded, scale, m_searchQuery.empty());
+  std::vector<std::string> effectValues{""};
+  for (const std::string& name : m_state.cursorEffectChoices) {
+    if (!name.empty() && std::ranges::find(effectValues, name) == effectValues.end()) {
+      effectValues.push_back(name);
+    }
+  }
+  if (!m_cursorDraft.effect.empty()
+      && std::ranges::find(effectValues, m_cursorDraft.effect) == effectValues.end()) {
+    effectValues.push_back(m_cursorDraft.effect);
+  }
+  std::vector<std::string> effectLabels;
+  effectLabels.reserve(effectValues.size());
+  for (const std::string& value : effectValues) {
+    effectLabels.push_back(value.empty() ? "Off" : cursorEffectLabel(value));
+  }
+  std::size_t selectedEffect = 0;
+  for (std::size_t i = 0; i < effectValues.size(); ++i) {
+    if (effectValues[i] == m_cursorDraft.effect) {
+      selectedEffect = i;
+      break;
+    }
+  }
+  auto effectRow = ui::row({
+      .align = FlexAlign::Center,
+      .gap = Style::spaceSm * scale,
+      .fillWidth = true,
+  });
+  auto effectText = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = Style::spaceXs * scale,
+      .flexGrow = 1.0F,
+  });
+  effectText->addChild(makeLabel(
+      "Cursor effect", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+  ));
+  effectText->addChild(makeLabel(
+      "GLSL preset from [effects] cursor. Trail and Trail path draw a tail behind the pointer; Off disables it.",
+      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+  ));
+  effectRow->addChild(std::move(effectText));
+  effectRow->addChild(ui::spacer());
+  effectRow->addChild(ui::select({
+      .options = std::move(effectLabels),
+      .selectedIndex = selectedEffect,
+      .fontSize = Style::fontSizeBody * scale,
+      .controlHeight = Style::controlHeight * scale,
+      .glyphSize = Style::fontSizeBody * scale,
+      .width = 190.0F * scale,
+      .height = Style::controlHeight * scale,
+      .onSelectionChanged =
+          [this, values = effectValues](std::size_t index, std::string_view /*label*/) {
+            if (index >= values.size()) {
+              return;
+            }
+            m_cursorDraft.effect = values[index];
+            m_applyNotice.clear();
+            m_applyNoticeError = false;
+            requestRebuild();
+          },
+  }));
+  effectSection->addChild(std::move(effectRow));
+  if (m_state.cursorEffectChoices.empty()) {
+    effectSection->addChild(makeLabel(
+        "No cursor effect presets are available from the running compositor. Include a cursor effect preset in "
+        "Umbriel's config.toml first.",
+        Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+    ));
+  }
 
   Flex* previewSection = addPageSection(*page, pillRow, "Preview", "preview", expanded, scale, m_searchQuery.empty());
   const std::string previewTheme = m_cursorDraft.resetAll || m_cursorDraft.resetTheme || m_cursorDraft.theme.empty()

@@ -87,6 +87,7 @@ namespace cursors {
   void Draft::resetAllValues() {
     theme.clear();
     size = 24;
+    effect.clear();
     resetTheme = true;
     resetAll = true;
   }
@@ -94,6 +95,7 @@ namespace cursors {
   void Draft::discard() {
     theme = loadedTheme;
     size = loadedSize;
+    effect = loadedEffect;
     resetTheme = false;
     resetAll = false;
   }
@@ -101,6 +103,7 @@ namespace cursors {
   void Draft::markApplied() {
     loadedTheme = theme;
     loadedSize = size;
+    loadedEffect = effect;
     resetTheme = false;
     resetAll = false;
   }
@@ -202,6 +205,14 @@ namespace cursors {
     }
     result.liveKnown = state.cursor.has_value();
 
+    if (state.cursorEffectKnown) {
+      result.liveEffect = state.cursorEffect;
+      result.liveEffectSource = "Umbriel";
+      result.effectKnown = true;
+    } else {
+      result.liveEffectSource = "Default";
+    }
+
     // The selected/staged baseline keeps the managed-store-first precedence so
     // syncCursorDraft remains stable.
     bool themeFound = false;
@@ -230,6 +241,14 @@ namespace cursors {
       result.sizeSource = result.liveSizeSource;
     }
 
+    if (const toml::node* node = store.get("effects.cursor"); node != nullptr) {
+      result.effect = node->value<std::string>().value_or("");
+      result.effectSource = "Managed";
+    } else {
+      result.effect = result.liveEffect;
+      result.effectSource = result.liveEffectSource;
+    }
+
     if (saved != nullptr && result.liveKnown) {
       if (const toml::node* node = saved->get("input.cursor.theme"); node != nullptr) {
         if (const auto value = node->value<std::string>(); value.has_value() && !value->empty()
@@ -241,6 +260,13 @@ namespace cursors {
         if (const auto value = node->value<int>(); value.has_value() && *value > 0
             && *value != result.liveSize) {
           result.sizeShadowed = true;
+        }
+      }
+    }
+    if (saved != nullptr && result.effectKnown) {
+      if (const toml::node* node = saved->get("effects.cursor"); node != nullptr) {
+        if (node->value<std::string>().value_or("") != result.liveEffect) {
+          result.effectShadowed = true;
         }
       }
     }
@@ -269,7 +295,7 @@ namespace cursors {
   }
 
   std::vector<settings::FileEdit> fileEdits(const Draft& draft) {
-    if (!draft.dirty()) {
+    if (!draft.themeSizeDirty()) {
       return {};
     }
     const std::optional<std::string> theme =
@@ -309,7 +335,7 @@ namespace cursors {
   }
 
   std::vector<gsettings::Edit> gsettingsEdits(const Draft& draft) {
-    if (!draft.dirty()) {
+    if (!draft.themeSizeDirty()) {
       return {};
     }
     if (draft.resetAll) {
@@ -346,26 +372,36 @@ namespace cursors {
     if (draft.resetAll) {
       (void)store.remove("input.cursor.theme");
       (void)store.remove("input.cursor.size");
-      return;
-    }
-
-    if (draft.resetTheme || draft.theme.empty()) {
-      (void)store.remove("input.cursor.theme");
-    } else if (draft.theme != draft.loadedTheme) {
-      store.setString("input.cursor.theme", draft.theme);
-    } else if (const toml::node* node = store.get("input.cursor.theme"); node != nullptr) {
-      // Revert a previously staged value if the draft returned to the loaded theme.
-      if (node->value<std::string>().value_or("") != draft.theme) {
+    } else {
+      if (draft.resetTheme || draft.theme.empty()) {
         (void)store.remove("input.cursor.theme");
+      } else if (draft.theme != draft.loadedTheme) {
+        store.setString("input.cursor.theme", draft.theme);
+      } else if (const toml::node* node = store.get("input.cursor.theme"); node != nullptr) {
+        // Revert a previously staged value if the draft returned to the loaded theme.
+        if (node->value<std::string>().value_or("") != draft.theme) {
+          (void)store.remove("input.cursor.theme");
+        }
+      }
+
+      if (draft.size != draft.loadedSize) {
+        store.setInt("input.cursor.size", draft.size);
+      } else if (const toml::node* node = store.get("input.cursor.size"); node != nullptr) {
+        // Revert a previously staged value if the draft returned to the loaded size.
+        if (node->value<int>().value_or(-1) != draft.size) {
+          (void)store.remove("input.cursor.size");
+        }
       }
     }
 
-    if (draft.size != draft.loadedSize) {
-      store.setInt("input.cursor.size", draft.size);
-    } else if (const toml::node* node = store.get("input.cursor.size"); node != nullptr) {
-      // Revert a previously staged value if the draft returned to the loaded size.
-      if (node->value<int>().value_or(-1) != draft.size) {
-        (void)store.remove("input.cursor.size");
+    if (draft.resetAll && draft.effect.empty()) {
+      (void)store.remove("effects.cursor");
+    } else if (draft.effect != draft.loadedEffect) {
+      store.setString("effects.cursor", draft.effect);
+    } else if (const toml::node* node = store.get("effects.cursor"); node != nullptr) {
+      // Revert a previously staged value if the draft returned to the loaded effect.
+      if (node->value<std::string>().value_or("") != draft.effect) {
+        (void)store.remove("effects.cursor");
       }
     }
   }

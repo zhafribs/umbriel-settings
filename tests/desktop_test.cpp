@@ -652,6 +652,10 @@ namespace {
     expect(!empty.dirty(), "empty cursor draft is clean");
     expect(cursors::fileEdits(empty).empty(), "empty cursor draft generates no file edits");
     expect(cursors::gsettingsEdits(empty).empty(), "empty cursor draft generates no GSettings edits");
+    const cursors::Draft effectOnly{.effect = "trail", .loadedEffect = "glow"};
+    expect(effectOnly.dirty(), "effect-only change is dirty");
+    expect(cursors::fileEdits(effectOnly).empty(), "effect-only change skips GTK cursor edits");
+    expect(cursors::gsettingsEdits(effectOnly).empty(), "effect-only change skips GSettings edits");
   }
 
   void testCombinedExternalEdits(const std::filesystem::path& root) {
@@ -722,6 +726,8 @@ namespace {
 
     umbriel::State state;
     state.cursor = umbriel::Cursor{.theme = "Breeze", .size = 24};
+    state.cursorEffect = "trail";
+    state.cursorEffectKnown = true;
 
     const cursors::Effective effective = cursors::effective(staged, state, &saved);
     expect(effective.liveKnown, "live cursor is known");
@@ -729,34 +735,60 @@ namespace {
     expect(effective.liveSize == 24, "live cursor size ignores the managed store");
     expect(effective.liveThemeSource == "Umbriel", "live cursor theme source is Umbriel");
     expect(effective.liveSizeSource == "Umbriel", "live cursor size source is Umbriel");
+    expect(effective.liveEffect == "trail" && effective.liveEffectSource == "Umbriel",
+           "live cursor effect comes from Umbriel");
+    expect(effective.effect == "trail" && effective.effectSource == "Umbriel",
+           "unmanaged cursor effect follows the live value");
     expect(effective.theme == "Adwaita" && effective.themeSource == "Managed",
            "selected cursor baseline stays managed-store-first");
     expect(effective.themeShadowed, "saved cursor theme is shadowed by the live value");
     expect(effective.sizeShadowed, "saved cursor size is shadowed by the live value");
+    expect(!effective.effectShadowed, "saved store without an effect is not shadowed");
+
+    settings::Store savedEffect(root / "cursor-effective-saved-effect.toml");
+    expect(savedEffect.load(&error), "saved cursor effect store loads");
+    savedEffect.setString("effects.cursor", "glow");
+    expect(savedEffect.save(&error), "saved cursor effect store saves");
+    const cursors::Effective shadowedEffect = cursors::effective(staged, state, &savedEffect);
+    expect(shadowedEffect.effectShadowed, "saved cursor effect is shadowed by the live value");
+
+    staged.setString("effects.cursor", "glow");
+    const cursors::Effective managedEffect = cursors::effective(staged, state, &savedEffect);
+    expect(managedEffect.effect == "glow" && managedEffect.effectSource == "Managed",
+           "managed cursor effect baseline wins over the live value");
+    staged.remove("effects.cursor");
 
     settings::Store sameSaved(root / "cursor-effective-same.toml");
     expect(sameSaved.load(&error), "same saved cursor store loads");
     sameSaved.setString("input.cursor.theme", "Breeze");
     sameSaved.setInt("input.cursor.size", 24);
+    sameSaved.setString("effects.cursor", "trail");
     expect(sameSaved.save(&error), "same saved cursor store saves");
     settings::Store emptyStaged(root / "cursor-effective-empty.toml");
     expect(emptyStaged.load(&error), "empty staged cursor store loads");
     const cursors::Effective same = cursors::effective(emptyStaged, state, &sameSaved);
-    expect(!same.themeShadowed && !same.sizeShadowed, "matching saved cursor values are not shadowed");
-    expect(same.theme == "Breeze" && same.size == 24, "unmanaged cursor baseline follows the live value");
+    expect(!same.themeShadowed && !same.sizeShadowed && !same.effectShadowed,
+           "matching saved cursor values are not shadowed");
+    expect(same.theme == "Breeze" && same.size == 24 && same.effect == "trail",
+           "unmanaged cursor baseline follows the live value");
 
     umbriel::State unknownState;
     const cursors::Effective unknown = cursors::effective(emptyStaged, unknownState, &saved);
     expect(!unknown.liveKnown, "live cursor is unknown without Umbriel cursor state");
-    expect(!unknown.themeShadowed && !unknown.sizeShadowed, "unknown live cursor makes no shadow claim");
+    expect(!unknown.themeShadowed && !unknown.sizeShadowed && !unknown.effectShadowed,
+           "unknown live cursor makes no shadow claim");
+    expect(unknown.effect.empty() && unknown.effectSource == "Default",
+           "unknown live cursor effect falls back to default");
   }
 
   void testCursorStore(const std::filesystem::path& root) {
     cursors::Draft draft;
     draft.loadedTheme = "Loaded";
     draft.loadedSize = 28;
+    draft.loadedEffect = "glow";
     draft.theme = "Loaded";
     draft.size = 28;
+    draft.effect = "glow";
     expect(!draft.dirty(), "cursor draft starts clean");
     draft.theme = "Next";
     expect(draft.dirty(), "cursor theme change is dirty");
@@ -770,10 +802,15 @@ namespace {
     expect(draft.dirty(), "cursor size change is dirty");
     draft.markApplied();
     expect(!draft.dirty() && draft.loadedSize == 32, "cursor markApplied clears size changes");
+    draft.effect = "trail";
+    expect(draft.dirty(), "cursor effect change is dirty");
+    draft.markApplied();
+    expect(!draft.dirty() && draft.loadedEffect == "trail", "cursor markApplied clears effect changes");
     draft.resetAllValues();
     expect(
-        draft.dirty() && draft.resetAll && draft.resetTheme && draft.size == 24 && draft.theme.empty(),
-        "cursor resetAll stages both values"
+        draft.dirty() && draft.resetAll && draft.resetTheme && draft.size == 24 && draft.theme.empty()
+            && draft.effect.empty(),
+        "cursor resetAll stages theme, size, and effect"
     );
     draft.setSize(36);
     expect(
@@ -782,7 +819,8 @@ namespace {
     );
     draft.discard();
     expect(
-        !draft.dirty() && !draft.resetAll && !draft.resetTheme && draft.theme == "Next" && draft.size == 32,
+        !draft.dirty() && !draft.resetAll && !draft.resetTheme && draft.theme == "Next" && draft.size == 32
+            && draft.effect == "trail",
         "cursor discard clears reset flags"
     );
 
@@ -814,8 +852,26 @@ namespace {
     expect(reset.load(&error), "cursor reset store loads");
     reset.setString("input.cursor.theme", "Old");
     reset.setInt("input.cursor.size", 40);
+    reset.setString("effects.cursor", "trail");
     cursors::applyToStore(reset, cursors::Draft{.resetAll = true});
-    expect(!reset.contains("input.cursor.theme") && !reset.contains("input.cursor.size"), "cursor full reset removes keys");
+    expect(!reset.contains("input.cursor.theme") && !reset.contains("input.cursor.size"),
+           "cursor full reset removes keys");
+    expect(!reset.contains("effects.cursor"), "cursor full reset removes the effect key");
+
+    settings::Store effectChange(root / "cursor-effect-change.toml");
+    expect(effectChange.load(&error), "cursor effect store loads");
+    cursors::applyToStore(effectChange, cursors::Draft{.effect = "trail", .loadedEffect = "glow"});
+    const toml::node* changedEffect = effectChange.get("effects.cursor");
+    expect(
+        changedEffect != nullptr && changedEffect->value<std::string>().value_or("") == "trail",
+        "cursor store writes a changed effect"
+    );
+    cursors::applyToStore(effectChange, cursors::Draft{.effect = "", .loadedEffect = "trail"});
+    const toml::node* disabledEffect = effectChange.get("effects.cursor");
+    expect(
+        disabledEffect != nullptr && disabledEffect->value<std::string>().value_or("?") == "",
+        "cursor store writes an empty effect for Off"
+    );
 
     settings::Store theme(path);
     expect(theme.load(&error), "cursor theme store loads");
@@ -858,20 +914,27 @@ namespace {
     expect(effectiveStore.load(&error), "effective cursor store loads");
     umbriel::State state;
     state.cursor = umbriel::Cursor{.theme = "UmbrielTheme", .size = 32};
+    state.cursorEffect = "trail";
+    state.cursorEffectKnown = true;
     setEnv("XCURSOR_THEME", "EnvTheme");
     setEnv("XCURSOR_SIZE", "48");
     const cursors::Effective stateEffective = cursors::effective(effectiveStore, state);
     expect(stateEffective.theme == "UmbrielTheme" && stateEffective.themeSource == "Umbriel", "Umbriel cursor theme priority");
     expect(stateEffective.size == 32 && stateEffective.sizeSource == "Umbriel", "Umbriel cursor size priority");
+    expect(stateEffective.effect == "trail" && stateEffective.effectSource == "Umbriel",
+           "Umbriel cursor effect priority");
 
     effectiveStore.setString("input.cursor.theme", "ManagedTheme");
     effectiveStore.setInt("input.cursor.size", 40);
+    effectiveStore.setString("effects.cursor", "glow");
     const cursors::Effective managedEffective = cursors::effective(effectiveStore, state);
     expect(
         managedEffective.theme == "ManagedTheme" && managedEffective.themeSource == "Managed",
         "managed cursor theme priority"
     );
     expect(managedEffective.size == 40 && managedEffective.sizeSource == "Managed", "managed cursor size priority");
+    expect(managedEffective.effect == "glow" && managedEffective.effectSource == "Managed",
+           "managed cursor effect priority");
   }
 
   void testDesktopEntry(const std::filesystem::path& root) {

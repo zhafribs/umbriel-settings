@@ -1268,6 +1268,7 @@ namespace {
     expect(ownerPage("appearance.border_width") == "Appearance", "appearance owner");
     expect(ownerPage("input.cursor.theme") == "Cursors", "cursor theme owner");
     expect(ownerPage("input.cursor.size") == "Cursors", "cursor size owner");
+    expect(ownerPage("effects.cursor") == "Cursors", "cursor effect owner");
     expect(ownerPage("input.keyboard.layout") == "Input", "input owner");
     expect(ownerPage("layout.gap") == "Layout", "layout owner");
     expect(ownerPage("workspaces.back_and_forth") == "Layout", "workspaces owner");
@@ -1313,6 +1314,10 @@ namespace {
     expect(
         readOnlyReason("effects.blur_enabled", schema::Kind::Bool) == "Preset/file-managed",
         "effects read-only reason"
+    );
+    expect(
+        readOnlyReason("effects.cursor", schema::Kind::String) == "Owned by Cursors",
+        "cursor effect is owned by Cursors"
     );
     expect(
         readOnlyReason("include.files", schema::Kind::StringArray) == "File/restart-managed",

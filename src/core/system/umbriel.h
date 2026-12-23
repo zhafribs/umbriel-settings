@@ -105,6 +105,9 @@ namespace umbriel {
     std::optional<Colors> colors;
     std::optional<General> general;
     std::optional<Cursor> cursor;
+    std::string cursorEffect;
+    bool cursorEffectKnown = false;
+    std::vector<std::string> cursorEffectChoices;
     std::vector<Keybind> keybinds;
     bool keybindsLoaded = false;
   };
@@ -118,6 +121,7 @@ namespace umbriel {
 
   [[nodiscard]] State query(const std::filesystem::path& configPath);
   [[nodiscard]] std::vector<Keybind> parseKeybindsJson(std::string_view json);
+  [[nodiscard]] std::vector<std::string> parseCursorEffectChoices(std::string_view json);
   [[nodiscard]] bool includePresent(const std::filesystem::path& configPath, std::string_view fileName);
   [[nodiscard]] std::string formatOutputMode(int width, int height, int refreshMhz);
 

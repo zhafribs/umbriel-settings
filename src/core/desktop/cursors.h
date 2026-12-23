@@ -20,9 +20,15 @@ namespace cursors {
     int loadedSize = 24;
     bool resetTheme = false;
     bool resetAll = false;
+    std::string effect;
+    std::string loadedEffect;
+
+    [[nodiscard]] bool themeSizeDirty() const noexcept {
+      return resetAll || resetTheme || theme != loadedTheme || size != loadedSize;
+    }
 
     [[nodiscard]] bool dirty() const noexcept {
-      return resetAll || resetTheme || theme != loadedTheme || size != loadedSize;
+      return themeSizeDirty() || effect != loadedEffect;
     }
 
     void setSize(int value);
@@ -45,6 +51,13 @@ namespace cursors {
     bool liveKnown = false;
     bool themeShadowed = false;
     bool sizeShadowed = false;
+
+    std::string effect;
+    std::string effectSource;
+    std::string liveEffect;
+    std::string liveEffectSource;
+    bool effectKnown = false;
+    bool effectShadowed = false;
   };
 
   struct Target {
@@ -63,7 +76,7 @@ namespace cursors {
   [[nodiscard]] std::vector<settings::FileEdit> fileEdits(const Draft& draft);
   [[nodiscard]] std::vector<gsettings::Edit> gsettingsEdits(const Draft& draft);
 
-  // Writes only changed managed keys under input.cursor.*.
+  // Writes only changed managed keys under input.cursor.* and effects.cursor.
   void applyToStore(settings::Store& store, const Draft& draft);
 
 } // namespace cursors

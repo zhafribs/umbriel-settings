@@ -1261,7 +1261,7 @@ namespace schema_meta {
   }
 
   std::string_view ownerPage(std::string_view path) {
-    if (path == "input.cursor.theme" || path == "input.cursor.size") {
+    if (path == "input.cursor.theme" || path == "input.cursor.size" || path == "effects.cursor") {
       return "Cursors";
     }
     if (path == "appearance" || path.starts_with("appearance.")) {
@@ -1307,6 +1307,9 @@ namespace schema_meta {
     if (path == "include" || path.starts_with("include.") || path == "environment"
         || path.starts_with("environment.") || path == "drm" || path.starts_with("drm.")) {
       return "File/restart-managed";
+    }
+    if (path == "effects.cursor") {
+      return "Owned by Cursors";
     }
     if (path == "effects" || path.starts_with("effects.")) {
       return "Preset/file-managed";
