@@ -2105,6 +2105,16 @@ void SettingsWindow::onKeyboardEvent(const KeyboardEvent& event) {
     return;
   }
   if (event.pressed && !event.preedit
+      && (event.modifiers & KeyMod::Ctrl) != 0 && (event.sym == XKB_KEY_s || event.sym == XKB_KEY_S)) {
+    if (m_reviewOpen) {
+      m_reviewOpen = false;
+      applyChanges();
+    } else if (hasPendingChanges()) {
+      openReview();
+    }
+    return;
+  }
+  if (event.pressed && !event.preedit
       && (event.modifiers & KeyMod::Ctrl) != 0 && (event.sym == XKB_KEY_f || event.sym == XKB_KEY_F)) {
     if (m_searchInput != nullptr) {
       m_inputDispatcher.setFocus(m_searchInput->inputArea());

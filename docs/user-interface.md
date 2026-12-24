@@ -29,8 +29,12 @@ a page filter leaves the group empty.
   that support it), and **Reset Page**. Reset Page asks for confirmation before
   staging removal of the page’s managed keys.
 - **Discard** and **Apply** appear in the filter row only while changes are
-  pending. Applying validates the candidate configuration before publishing and
-  reloading.
+  pending. Apply or Ctrl+S opens a **Review changes** screen first, then
+  **Confirm Apply** (or Ctrl+S again) validates the candidate configuration
+  before publishing and reloading. On Displays a **Try** button publishes
+  display-only changes and shows Keep / Go back with a 30-second auto-rollback.
+- Unsaved edits are written to a draft in the state directory within a moment
+  of changing and restored when the window reopens for the same config path.
 
 ## Setting rows
 
