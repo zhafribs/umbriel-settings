@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <vector>
 
 class Node;
 
@@ -24,6 +25,7 @@ namespace schema_form {
     std::string placeholder;
     std::function<void(const nlohmann::json&)> stage;
     std::function<void()> clear;
+    std::vector<std::string> namedCurves;
   };
 
   [[nodiscard]] std::unique_ptr<Node> buildControl(const Context& context);

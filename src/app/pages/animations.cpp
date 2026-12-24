@@ -2,6 +2,8 @@
 
 #include "core/schema/animation_presets.h"
 
+#include <algorithm>
+
 using namespace settings_ui;
 
 namespace {
@@ -124,6 +126,24 @@ std::unique_ptr<Node> SettingsWindow::buildAnimationsPage(Renderer& renderer, fl
     }
     group->options.push_back(option);
   }
+
+  std::vector<std::string> namedCurves;
+  for (const auto& [path, value] : m_animationSnapshot.values) {
+    (void)value;
+    for (const std::string_view prefix : {"animation.springs.", "animation.beziers."}) {
+      if (!path.starts_with(prefix)) {
+        continue;
+      }
+      const std::string rest = path.substr(prefix.size());
+      const std::size_t dot = rest.find('.');
+      const std::string name = dot == std::string::npos ? rest : rest.substr(0, dot);
+      if (!name.empty()) {
+        namedCurves.push_back(name);
+      }
+    }
+  }
+  std::sort(namedCurves.begin(), namedCurves.end());
+  namedCurves.erase(std::unique(namedCurves.begin(), namedCurves.end()), namedCurves.end());
 
   std::unordered_set<std::string>& expanded = expandedSections(Page::Animations, "global");
   const bool controlsEnabled = m_schemaError.empty() && m_animationError.empty() && m_store.loaded();
@@ -724,6 +744,7 @@ std::unique_ptr<Node> SettingsWindow::buildAnimationsPage(Renderer& renderer, fl
                 requestRebuild();
               },
           .scale = scale,
+          .namedCurves = namedCurves,
       };
       addOptionRow(*body, std::move(spec));
       ++visibleRows;

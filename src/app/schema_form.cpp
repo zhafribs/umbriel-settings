@@ -1,5 +1,6 @@
 #include "app/schema_form.h"
 
+#include "core/schema/animation_curve.h"
 #include "ui/builders.h"
 #include "ui/controls/label.h"
 #include "ui/controls/list_drag.h"
@@ -8,6 +9,7 @@
 #include "ui/style.h"
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cctype>
 #include <cmath>
@@ -458,6 +460,7 @@ namespace {
         {"defaultspring", "Default spring"},
     };
 
+    const float scale = context.scale;
     const std::string current = stringValue(context);
     std::vector<std::string> labels;
     std::vector<std::string> values;
@@ -465,7 +468,6 @@ namespace {
     values.emplace_back();
 
     std::size_t selected = 0;
-    bool custom = false;
     for (const CurvePreset& preset : kPresets) {
       labels.emplace_back(preset.label);
       values.emplace_back(preset.value);
@@ -473,11 +475,39 @@ namespace {
         selected = values.size() - 1;
       }
     }
-    if (!current.empty() && selected == 0) {
-      custom = true;
+    for (const std::string& name : context.namedCurves) {
+      if (name.empty() || std::find(values.begin(), values.end(), name) != values.end()) {
+        continue;
+      }
+      labels.push_back(name);
+      values.emplace_back(name);
+      if (!current.empty() && current == name) {
+        selected = values.size() - 1;
+      }
     }
+
+    const std::optional<animation_curve::Spring> spring = animation_curve::parseSpring(current);
+    std::optional<animation_curve::Bezier> bezier;
+    if (!spring.has_value()) {
+      bezier = animation_curve::parseBezier(current);
+    }
+    const bool custom =
+        !current.empty() && selected == 0 && !spring.has_value() && !bezier.has_value();
+    const std::size_t springIndex = labels.size();
+    labels.emplace_back("Spring");
+    const std::size_t bezierIndex = labels.size();
+    labels.emplace_back("Cubic Bézier");
     const std::size_t customIndex = labels.size();
-    labels.push_back("Custom…");
+    labels.emplace_back("Custom…");
+    if (selected == 0) {
+      if (spring.has_value()) {
+        selected = springIndex;
+      } else if (bezier.has_value()) {
+        selected = bezierIndex;
+      } else if (custom) {
+        selected = customIndex;
+      }
+    }
 
     const auto publish = [values = std::move(values), clear = context.clear,
                           stage = context.stage](std::size_t index) {
@@ -497,16 +527,17 @@ namespace {
       }
     };
 
-    auto customInput = ui::input({
+    auto rawInput = ui::input({
         .value = custom ? current : std::string{},
-        .placeholder = std::string("spring:1,900 or 0.1,0.9,0.2,1"),
-        .fontSize = Style::fontSizeBody * context.scale,
-        .controlHeight = Style::controlHeight * context.scale,
-        .horizontalPadding = Style::spaceSm * context.scale,
+        .placeholder = std::string("Named curve or custom value"),
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .horizontalPadding = Style::spaceSm * scale,
         .clearButtonEnabled = true,
         .invalid = false,
-        .width = 250.0F * context.scale,
-        .height = Style::controlHeight * context.scale,
+        .enabled = context.enabled,
+        .width = 280.0F * scale,
+        .height = Style::controlHeight * scale,
         .visible = custom,
         .participatesInLayout = custom,
         .onSubmit =
@@ -526,35 +557,182 @@ namespace {
             },
         .submitOnFocusLoss = true,
     });
-    Input* customInputPtr = customInput.get();
+    Input* rawInputPtr = rawInput.get();
 
     auto column = ui::column({
         .align = FlexAlign::Stretch,
-        .gap = Style::spaceXs * context.scale,
-        .width = 250.0F * context.scale,
+        .gap = Style::spaceXs * scale,
+        .width = 280.0F * scale,
     });
     column->addChild(ui::select({
         .options = std::move(labels),
-        .selectedIndex = custom ? customIndex : selected,
-        .fontSize = Style::fontSizeBody * context.scale,
-        .controlHeight = Style::controlHeight * context.scale,
-        .glyphSize = Style::fontSizeBody * context.scale,
+        .selectedIndex = selected,
+        .fontSize = Style::fontSizeBody * scale,
+        .controlHeight = Style::controlHeight * scale,
+        .glyphSize = Style::fontSizeBody * scale,
         .enabled = context.enabled,
-        .width = 250.0F * context.scale,
-        .height = Style::controlHeight * context.scale,
+        .width = 280.0F * scale,
+        .height = Style::controlHeight * scale,
         .onSelectionChanged =
-            [customIndex, customInputPtr, publish](std::size_t index, std::string_view /*label*/) {
-              if (index == customIndex) {
-                customInputPtr->setVisible(true);
-                customInputPtr->setParticipatesInLayout(true);
+            [customIndex, springIndex, bezierIndex, rawInputPtr, publish,
+             stage = context.stage](std::size_t index, std::string_view /*label*/) {
+              if (index == springIndex) {
+                if (stage != nullptr) {
+                  stage(nlohmann::json(
+                      animation_curve::formatSpring(animation_curve::Spring{})
+                  ));
+                }
                 return;
               }
-              customInputPtr->setVisible(false);
-              customInputPtr->setParticipatesInLayout(false);
+              if (index == bezierIndex) {
+                if (stage != nullptr) {
+                  stage(nlohmann::json(
+                      animation_curve::formatBezier(animation_curve::Bezier{})
+                  ));
+                }
+                return;
+              }
+              if (index == customIndex) {
+                rawInputPtr->setVisible(true);
+                rawInputPtr->setParticipatesInLayout(true);
+                return;
+              }
+              rawInputPtr->setVisible(false);
+              rawInputPtr->setParticipatesInLayout(false);
               publish(index);
             },
     }));
-    column->addChild(std::move(customInput));
+    column->addChild(std::move(rawInput));
+
+    std::unique_ptr<Label> errorLabel;
+    Label* errorPtr = nullptr;
+    if (spring.has_value() || bezier.has_value()) {
+      errorLabel = ui::label({
+          .text = "",
+          .fontSize = Style::fontSizeMini * scale,
+          .color = colorSpecFromRole(ColorRole::Error),
+      });
+      errorPtr = errorLabel.get();
+    }
+
+    const auto addNumberField = [&](Flex& row, std::string_view title, double initial, float width,
+                                    std::function<std::string(double)> commit) {
+      auto field = ui::column({
+          .align = FlexAlign::Stretch,
+          .gap = 2.0F * scale,
+          .width = width * scale,
+      });
+      field->addChild(ui::label({
+          .text = std::string(title),
+          .fontSize = Style::fontSizeMini * scale,
+          .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+      }));
+      auto input = ui::input({
+          .value = animation_curve::formatNumber(initial),
+          .fontSize = Style::fontSizeMini * scale,
+          .controlHeight = Style::controlHeightSm * scale,
+          .horizontalPadding = Style::spaceSm * scale,
+          .clearButtonEnabled = false,
+          .invalid = false,
+          .enabled = context.enabled,
+          .width = width * scale,
+          .height = Style::controlHeightSm * scale,
+          .submitOnFocusLoss = true,
+      });
+      Input* inputPtr = input.get();
+      inputPtr->setOnSubmit(
+          [inputPtr, errorPtr, commit = std::move(commit)](const std::string& text) {
+            double parsed = 0.0;
+            if (!animation_curve::parseNumber(text, parsed)) {
+              inputPtr->setInvalid(true);
+              errorPtr->setText("Enter a number.");
+              return;
+            }
+            const std::string error = commit(parsed);
+            if (!error.empty()) {
+              inputPtr->setInvalid(true);
+              errorPtr->setText(error);
+              return;
+            }
+            inputPtr->setInvalid(false);
+            errorPtr->setText("");
+          }
+      );
+      field->addChild(std::move(input));
+      row.addChild(std::move(field));
+    };
+
+    if (spring.has_value()) {
+      const animation_curve::Spring base = *spring;
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceSm * scale,
+          .fillWidth = true,
+      });
+      addNumberField(
+          *row, "Damping", base.damping, 96.0F,
+          [base, stage = context.stage](double value) -> std::string {
+            animation_curve::Spring next = base;
+            next.damping = value;
+            const std::string error = animation_curve::springError(next);
+            if (!error.empty()) {
+              return error;
+            }
+            if (stage != nullptr) {
+              stage(nlohmann::json(animation_curve::formatSpring(next)));
+            }
+            return {};
+          }
+      );
+      addNumberField(
+          *row, "Stiffness", base.stiffness, 96.0F,
+          [base, stage = context.stage](double value) -> std::string {
+            animation_curve::Spring next = base;
+            next.stiffness = value;
+            const std::string error = animation_curve::springError(next);
+            if (!error.empty()) {
+              return error;
+            }
+            if (stage != nullptr) {
+              stage(nlohmann::json(animation_curve::formatSpring(next)));
+            }
+            return {};
+          }
+      );
+      column->addChild(std::move(row));
+    }
+
+    if (bezier.has_value()) {
+      const animation_curve::Bezier base = *bezier;
+      static constexpr std::array<const char*, 4> kLabels{{"x1", "y1", "x2", "y2"}};
+      auto row = ui::row({
+          .align = FlexAlign::Center,
+          .gap = Style::spaceXs * scale,
+          .fillWidth = true,
+      });
+      for (std::size_t i = 0; i < base.points.size(); ++i) {
+        addNumberField(
+            *row, kLabels[i], base.points[i], 62.0F,
+            [base, i, stage = context.stage](double value) -> std::string {
+              animation_curve::Bezier next = base;
+              next.points[i] = value;
+              const std::string error = animation_curve::bezierError(next);
+              if (!error.empty()) {
+                return error;
+              }
+              if (stage != nullptr) {
+                stage(nlohmann::json(animation_curve::formatBezier(next)));
+              }
+              return {};
+            }
+        );
+      }
+      column->addChild(std::move(row));
+    }
+
+    if (errorLabel != nullptr) {
+      column->addChild(std::move(errorLabel));
+    }
     return column;
   }
 

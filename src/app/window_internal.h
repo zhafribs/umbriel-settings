@@ -432,6 +432,7 @@ namespace settings_ui {
     std::function<void()> clear;
     std::function<void()> reset;
     float scale = 1.0F;
+    std::vector<std::string> namedCurves;
   };
 
   // Compact Noctalia-style setting row: title and explanation on the left,
@@ -519,6 +520,7 @@ namespace settings_ui {
           .placeholder = spec.placeholder,
           .stage = spec.stage,
           .clear = spec.clear,
+          .namedCurves = spec.namedCurves,
       };
       control = schema_form::buildControl(context);
     }

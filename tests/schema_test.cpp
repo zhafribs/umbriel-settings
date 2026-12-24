@@ -1,5 +1,6 @@
 #include "core/system/command.h"
 #include "core/storage/apply.h"
+#include "core/schema/animation_curve.h"
 #include "core/schema/animation_presets.h"
 #include "core/schema/schema.h"
 #include "core/schema/schema_meta.h"
@@ -1436,6 +1437,47 @@ namespace {
     expect(advancedTabId("new_section") == "other", "unknown sections stay in other");
   }
 
+  void testAnimationCurve() {
+    using namespace animation_curve;
+
+    expect(formatNumber(1.0) == "1", "integer curve numbers omit decimals");
+    expect(formatNumber(0.05) == "0.05", "fractional curve numbers keep significant digits");
+    expect(formatNumber(0.0001) == "0.0001", "small curve numbers keep precision");
+
+    const std::optional<Spring> spring = parseSpring("spring:1.0,500.0");
+    expect(
+        spring.has_value() && std::abs(spring->damping - 1.0) < 1e-9
+            && std::abs(spring->stiffness - 500.0) < 1e-9,
+        "spring curve parses"
+    );
+    expect(
+        spring.has_value() && formatSpring(*spring) == "spring:1,500",
+        "spring formats canonically"
+    );
+    expect(parseSpring("spring:0.01,1").has_value(), "minimum spring bounds parse");
+    expect(parseSpring("spring:5,10000").has_value(), "maximum spring bounds parse");
+    expect(!parseSpring("spring:6,500").has_value(), "damping above range is rejected");
+    expect(!parseSpring("spring:1,0.5").has_value(), "stiffness below range is rejected");
+    expect(!parseSpring("spring:1").has_value(), "spring without stiffness is rejected");
+    expect(!parseSpring("smooth").has_value(), "named curve is not a spring");
+
+    const std::optional<Bezier> bezier = parseBezier("0.05,-0.5,0.8,1.5");
+    expect(
+        bezier.has_value() && std::abs(bezier->points[0] - 0.05) < 1e-9
+            && std::abs(bezier->points[1] + 0.5) < 1e-9 && std::abs(bezier->points[2] - 0.8) < 1e-9
+            && std::abs(bezier->points[3] - 1.5) < 1e-9,
+        "bezier curve parses including overshoot"
+    );
+    expect(
+        bezier.has_value() && formatBezier(*bezier) == "0.05,-0.5,0.8,1.5",
+        "bezier formats canonically"
+    );
+    expect(!parseBezier("0.05,0.7").has_value(), "bezier needs four values");
+    expect(!parseBezier("1.2,0,0.8,1").has_value(), "bezier x1 outside 0..1 is rejected");
+    expect(!parseBezier("0.5,0,1.2,1").has_value(), "bezier x2 outside 0..1 is rejected");
+    expect(!parseBezier("spring:1,500").has_value(), "spring is not a bezier");
+  }
+
   void testAnimationPresets() {
     using namespace animation_presets;
 
@@ -1685,6 +1727,7 @@ int main() {
   testAdvancedMeta();
   testAdvancedCounts();
   testAdvancedTabIds();
+  testAnimationCurve();
   testAnimationPresets();
   testLiveSchema();
 
