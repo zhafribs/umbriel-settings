@@ -4,7 +4,10 @@
 using namespace settings_ui;
 
 SettingsWindow::SettingsWindow() = default;
-SettingsWindow::~SettingsWindow() { destroyWindow(); }
+SettingsWindow::~SettingsWindow() {
+  saveDraft();
+  destroyWindow();
+}
 
 const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
   static constexpr PageInfo kOverview{
@@ -63,6 +66,13 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
       .keywords = "window rule rules app id title floating size position opacity blur border",
       .id = "windowrules",
   };
+  static constexpr PageInfo kRulesDevices{
+      .title = "Rules & Devices",
+      .glyph = "stack-2",
+      .description = "Layer rules, scratchpads, input devices, and security rules",
+      .keywords = "layer rules scratchpad scratchpads input device devices security context rule rules",
+      .id = "rulesdevices",
+  };
   static constexpr PageInfo kHotCorners{
       .title = "Hot Corners",
       .glyph = "corner-down-right",
@@ -101,6 +111,12 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
       .description = "All options accepted by this Umbriel version",
       .keywords = "advanced all schema expert raw settings",
   };
+  static constexpr PageInfo kBackups{
+      .title = "Backups",
+      .glyph = "history",
+      .description = "Timestamped snapshots taken before saves",
+      .keywords = "backups history restore revert snapshots",
+  };
 
   switch (page) {
   case Page::Overview:
@@ -121,6 +137,8 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
     return kLayout;
   case Page::WindowRules:
     return kWindowRules;
+  case Page::RulesDevices:
+    return kRulesDevices;
   case Page::HotCorners:
     return kHotCorners;
   case Page::Autostart:
@@ -133,6 +151,8 @@ const SettingsWindow::PageInfo& SettingsWindow::pageInfo(Page page) {
     return kDefaultApps;
   case Page::Advanced:
     return kAdvanced;
+  case Page::Backups:
+    return kBackups;
   case Page::Count:
     break;
   }
@@ -158,9 +178,11 @@ std::string_view SettingsWindow::pageGroup(Page page) {
     return "Input";
   case Page::Layout:
   case Page::WindowRules:
+  case Page::RulesDevices:
     return "Windows";
   case Page::DefaultApps:
   case Page::Advanced:
+  case Page::Backups:
     return "System";
   case Page::Count:
     break;
@@ -168,7 +190,7 @@ std::string_view SettingsWindow::pageGroup(Page page) {
   return {};
 }
 
-const std::array<SettingsWindow::Page, 15>& SettingsWindow::allPages() {
+const std::array<SettingsWindow::Page, 17>& SettingsWindow::allPages() {
   static constexpr auto kPages = std::to_array<Page>({
       Page::Overview,
       Page::General,
@@ -183,8 +205,10 @@ const std::array<SettingsWindow::Page, 15>& SettingsWindow::allPages() {
       Page::Keybinds,
       Page::Layout,
       Page::WindowRules,
+      Page::RulesDevices,
       Page::DefaultApps,
       Page::Advanced,
+      Page::Backups,
   });
   static_assert(kPages.size() == static_cast<std::size_t>(Page::Count));
   return kPages;
@@ -208,6 +232,7 @@ bool SettingsWindow::isContentSearchPage(Page page) {
   case Page::Input:
   case Page::Layout:
   case Page::WindowRules:
+  case Page::RulesDevices:
   case Page::HotCorners:
   case Page::Icons:
   case Page::Cursors:
@@ -220,6 +245,7 @@ bool SettingsWindow::isContentSearchPage(Page page) {
   case Page::Animations:
   case Page::Displays:
   case Page::Autostart:
+  case Page::Backups:
   case Page::Count:
     return false;
   }
@@ -259,11 +285,14 @@ bool SettingsWindow::initialize(
   refreshWorkspaces();
   refreshWorkspaceRules();
   refreshWindowRules();
+  refreshTableRules();
   captureAdvancedBaseline();
   refreshHotCorners();
   captureHotCornersBaseline();
   refreshAutostart();
   captureAutostartBaseline();
+  adoptPendingTrial();
+  restoreDraft();
 
   if (!m_wayland->hasXdgShell()) {
     kLog.error("the compositor does not expose xdg-shell");
@@ -343,12 +372,14 @@ bool SettingsWindow::initialize(
   m_focusSearchOnRebuild = true;
   m_surface->requestLayout();
   m_wayland->activateSurface(m_surface->wlSurface());
+  m_liveTimer.startRepeating(std::chrono::milliseconds(1500), [this]() { refreshLiveState(); });
   return true;
 }
 
 void SettingsWindow::setOnClose(std::function<void()> callback) { m_onClose = std::move(callback); }
 
 void SettingsWindow::close() {
+  saveDraft();
   if (m_onClose) {
     m_onClose();
   }
@@ -391,6 +422,7 @@ void SettingsWindow::requestRebuild() {
   if (m_surface == nullptr) {
     return;
   }
+  scheduleDraftSave();
   m_rebuildRequested = true;
   m_surface->requestLayout();
 }
@@ -619,6 +651,477 @@ bool SettingsWindow::hasPendingChanges() const {
   }
   return m_store.dirty() || m_outputsStore.dirty() || m_icons.dirty() || m_cursorDraft.dirty()
       || m_defaultApps.dirty();
+}
+
+std::filesystem::path SettingsWindow::draftPath() { return files::stateDirectory() / "draft.json"; }
+
+void SettingsWindow::scheduleDraftSave() {
+  if (m_draftRestoring) {
+    return;
+  }
+  m_draftTimer.start(std::chrono::milliseconds(250), [this]() { saveDraft(); });
+}
+
+void SettingsWindow::saveDraft() {
+  if (m_draftRestoring) {
+    return;
+  }
+  const bool hasDraft = m_store.dirty() || m_outputsStore.dirty() || m_icons.dirty() || m_cursorDraft.dirty()
+      || m_defaultApps.dirty() || m_windowRuleDraft.has_value() || m_workspaceRuleDraft.has_value()
+      || m_tableDraft.has_value();
+  const auto path = draftPath();
+  if (!hasDraft) {
+    std::error_code ec;
+    std::filesystem::remove(path, ec);
+    return;
+  }
+
+  nlohmann::json draft{
+      {"version", 1},
+      {"config", m_state.configPath.string()},
+  };
+  if (m_store.dirty() && m_store.loaded()) {
+    draft["managed"] = m_store.serialize();
+  }
+  if (m_outputsStore.dirty() && m_outputsStore.loaded()) {
+    draft["outputs"] = m_outputsStore.serialize();
+  }
+  if (m_icons.dirty()) {
+    draft["icons"] = {
+        {"theme", m_icons.theme},
+        {"loadedTheme", m_icons.loadedTheme},
+        {"resetRequested", m_icons.resetRequested},
+    };
+  }
+  if (m_cursorDraft.dirty()) {
+    draft["cursors"] = {
+        {"theme", m_cursorDraft.theme},
+        {"size", m_cursorDraft.size},
+        {"loadedTheme", m_cursorDraft.loadedTheme},
+        {"loadedSize", m_cursorDraft.loadedSize},
+        {"resetTheme", m_cursorDraft.resetTheme},
+        {"resetAll", m_cursorDraft.resetAll},
+        {"effect", m_cursorDraft.effect},
+        {"loadedEffect", m_cursorDraft.loadedEffect},
+    };
+  }
+  if (m_defaultApps.dirty()) {
+    nlohmann::json choices = nlohmann::json::object();
+    for (const auto& [id, value] : m_defaultApps.choices) {
+      choices[id] = optionalStringJson(value);
+    }
+    nlohmann::json loadedChoices = nlohmann::json::object();
+    for (const auto& [id, value] : m_defaultApps.loadedChoices) {
+      loadedChoices[id] = optionalStringJson(value);
+    }
+    draft["defaultApps"] = {
+        {"choices", std::move(choices)},
+        {"loadedChoices", std::move(loadedChoices)},
+        {"resetRequested", m_defaultApps.resetRequested},
+    };
+  }
+  if (m_windowRuleDraft.has_value()) {
+    draft["windowRuleDraft"] = *m_windowRuleDraft;
+    draft["windowRuleEditIndex"] = m_windowRuleEditIndex.has_value()
+        ? nlohmann::json(static_cast<std::int64_t>(*m_windowRuleEditIndex))
+        : nlohmann::json(nullptr);
+    draft["windowRuleEditFingerprint"] = m_windowRuleEditFingerprint;
+  }
+  if (m_workspaceRuleDraft.has_value()) {
+    draft["workspaceRuleDraft"] = *m_workspaceRuleDraft;
+    draft["workspaceRuleEditKey"] = m_workspaceRuleEditKey;
+  }
+  if (m_tableDraft.has_value()) {
+    draft["tableTab"] = m_tableTab;
+    draft["tableDraft"] = *m_tableDraft;
+    draft["tableEditIndex"] = m_tableEditIndex.has_value()
+        ? nlohmann::json(static_cast<std::int64_t>(*m_tableEditIndex))
+        : nlohmann::json(nullptr);
+  }
+
+  std::error_code ec;
+  std::filesystem::create_directories(files::stateDirectory(), ec);
+  std::string error;
+  if (!files::writeTextAtomic(path, draft.dump(), &error)) {
+    kLog.warn("could not save draft: {}", error);
+    return;
+  }
+  std::filesystem::permissions(
+      path, std::filesystem::perms::owner_read | std::filesystem::perms::owner_write,
+      std::filesystem::perm_options::replace, ec
+  );
+}
+
+void SettingsWindow::clearDraft() {
+  std::error_code ec;
+  std::filesystem::remove(draftPath(), ec);
+}
+
+void SettingsWindow::restoreDraft() {
+  std::string text;
+  if (!files::readText(draftPath(), text, nullptr)) {
+    return;
+  }
+  nlohmann::json draft;
+  try {
+    draft = nlohmann::json::parse(text);
+  } catch (const nlohmann::json::exception&) {
+    clearDraft();
+    return;
+  }
+  if (!draft.is_object() || draft.value("config", std::string{}) != m_state.configPath.string()) {
+    return;
+  }
+
+  m_draftRestoring = true;
+  bool restored = false;
+  if (draft.contains("managed") && draft["managed"].is_string()) {
+    std::string error;
+    if (m_store.loadText(draft["managed"].get<std::string>(), &error)) {
+      m_store.setPath(m_state.managedPath);
+      restored = true;
+    }
+  }
+  if (draft.contains("outputs") && draft["outputs"].is_string()) {
+    std::string error;
+    if (m_outputsStore.loadText(draft["outputs"].get<std::string>(), &error)) {
+      m_outputsStore.setPath(m_state.outputsPath);
+      restored = true;
+    }
+  }
+  if (draft.contains("icons") && draft["icons"].is_object()) {
+    const auto& value = draft["icons"];
+    m_icons.theme = value.value("theme", m_icons.theme);
+    m_icons.loadedTheme = value.value("loadedTheme", m_icons.loadedTheme);
+    m_icons.resetRequested = value.value("resetRequested", m_icons.resetRequested);
+    restored = restored || m_icons.dirty();
+  }
+  if (draft.contains("cursors") && draft["cursors"].is_object()) {
+    const auto& value = draft["cursors"];
+    m_cursorDraft.theme = value.value("theme", m_cursorDraft.theme);
+    m_cursorDraft.size = value.value("size", m_cursorDraft.size);
+    m_cursorDraft.loadedTheme = value.value("loadedTheme", m_cursorDraft.loadedTheme);
+    m_cursorDraft.loadedSize = value.value("loadedSize", m_cursorDraft.loadedSize);
+    m_cursorDraft.resetTheme = value.value("resetTheme", m_cursorDraft.resetTheme);
+    m_cursorDraft.resetAll = value.value("resetAll", m_cursorDraft.resetAll);
+    m_cursorDraft.effect = value.value("effect", m_cursorDraft.effect);
+    m_cursorDraft.loadedEffect = value.value("loadedEffect", m_cursorDraft.loadedEffect);
+    restored = restored || m_cursorDraft.dirty();
+  }
+  if (draft.contains("defaultApps") && draft["defaultApps"].is_object()) {
+    const auto& value = draft["defaultApps"];
+    const auto restoreMap = [](const nlohmann::json& node,
+                               std::unordered_map<std::string, std::optional<std::string>>& map) {
+      if (!node.is_object()) {
+        return;
+      }
+      for (const auto& [key, entry] : node.items()) {
+        if (entry.is_string()) {
+          map[key] = entry.get<std::string>();
+        } else if (entry.is_null()) {
+          map[key] = std::nullopt;
+        }
+      }
+    };
+    restoreMap(value.value("choices", nlohmann::json::object()), m_defaultApps.choices);
+    restoreMap(value.value("loadedChoices", nlohmann::json::object()), m_defaultApps.loadedChoices);
+    m_defaultApps.resetRequested = value.value("resetRequested", m_defaultApps.resetRequested);
+    restored = restored || m_defaultApps.dirty();
+  }
+  if (draft.contains("windowRuleDraft") && draft["windowRuleDraft"].is_object()) {
+    m_windowRuleDraft = draft["windowRuleDraft"];
+    if (draft.contains("windowRuleEditIndex") && draft["windowRuleEditIndex"].is_number_integer()) {
+      m_windowRuleEditIndex = static_cast<std::size_t>(draft["windowRuleEditIndex"].get<std::int64_t>());
+    } else {
+      m_windowRuleEditIndex.reset();
+    }
+    m_windowRuleEditFingerprint = draft.value("windowRuleEditFingerprint", std::string{});
+    restored = true;
+  }
+  if (draft.contains("workspaceRuleDraft") && draft["workspaceRuleDraft"].is_object()) {
+    m_workspaceRuleDraft = draft["workspaceRuleDraft"];
+    m_workspaceRuleEditKey = draft.value("workspaceRuleEditKey", std::string{});
+    restored = true;
+  }
+  if (draft.contains("tableDraft") && draft["tableDraft"].is_object()) {
+    m_tableTab = draft.value("tableTab", m_tableTab);
+    m_tableDraft = draft["tableDraft"];
+    if (draft.contains("tableEditIndex") && draft["tableEditIndex"].is_number_integer()) {
+      m_tableEditIndex = static_cast<std::size_t>(draft["tableEditIndex"].get<std::int64_t>());
+    } else {
+      m_tableEditIndex.reset();
+    }
+    refreshTableRules();
+    restored = true;
+  }
+  m_draftRestoring = false;
+  if (restored) {
+    clearDraft();
+    m_applyNotice = "Restored unsaved changes from the previous session.";
+    m_applyNoticeError = false;
+    scheduleDraftSave();
+    requestRebuild();
+  }
+}
+
+std::vector<std::string> SettingsWindow::pendingChangeSummary() const {
+  std::vector<std::string> lines;
+  const auto addFileDiff = [&lines](std::string_view title, const std::filesystem::path& path, std::string_view next) {
+    std::string previous;
+    (void)files::readText(path, previous, nullptr);
+    const std::vector<std::string> diff = lineDiff(previous, next);
+    lines.push_back(std::string(title));
+    constexpr std::size_t kLimit = 80;
+    for (std::size_t index = 0; index < diff.size() && index < kLimit; ++index) {
+      lines.push_back(diff[index]);
+    }
+    if (diff.size() > kLimit) {
+      lines.push_back(std::format("… {} more changed lines", diff.size() - kLimit));
+    }
+    if (diff.empty()) {
+      lines.push_back("(no text differences)");
+    }
+  };
+  if (m_store.dirty()) {
+    addFileDiff("Managed settings · umbriel-settings.toml", m_state.managedPath, m_store.serialize());
+  }
+  if (m_outputsStore.dirty()) {
+    addFileDiff("Display overrides · umbriel-outputs.toml", m_state.outputsPath, m_outputsStore.serialize());
+  }
+  if (m_icons.dirty()) {
+    lines.push_back(m_icons.resetRequested ? "Icon theme · reset to system default"
+                                           : std::format("Icon theme · {} → {}", m_icons.loadedTheme, m_icons.theme));
+  }
+  if (m_cursorDraft.dirty()) {
+    lines.push_back(m_cursorDraft.resetAll ? "Cursor theme, size and effect · reset"
+        : m_cursorDraft.resetTheme            ? "Cursor theme · reset"
+                                              : "Cursor theme/size/effect changed");
+  }
+  if (m_defaultApps.dirty()) {
+    lines.push_back(std::format(
+        "Default apps · {} categor{} changed", default_apps::changedCategoryCount(m_defaultApps),
+        default_apps::changedCategoryCount(m_defaultApps) == 1 ? "y" : "ies"
+    ));
+  }
+  if (m_windowRuleDraft.has_value()) {
+    lines.push_back(std::format(
+        "Window rule editor · {}",
+        window_rules::ruleTitle(*m_windowRuleDraft)
+    ));
+  }
+  if (m_workspaceRuleDraft.has_value()) {
+    lines.push_back("Workspace rule editor has unsaved edits");
+  }
+  if (m_tableDraft.has_value()) {
+    lines.push_back(std::format("{} editor has unsaved edits", m_tableTab));
+  }
+  return lines;
+}
+
+void SettingsWindow::openReview() {
+  if (!hasPendingChanges()) {
+    return;
+  }
+  m_reviewOpen = true;
+  m_contentScrollState.offset = 0.0F;
+  requestRebuild();
+}
+
+std::unique_ptr<Node> SettingsWindow::buildReviewPage(float scale) {
+  auto page = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = Style::spaceMd * scale,
+      .padding = Style::spaceMd * scale,
+  });
+  page->addChild(makeLabel(
+      "Review changes", Style::fontSizeTitle * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+  ));
+  page->addChild(makeLabel(
+      "Nothing has been written yet. Review the pending changes below before confirming.",
+      Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::OnSurfaceVariant)
+  ));
+  const std::vector<std::string> lines = pendingChangeSummary();
+  auto card = ui::column({
+      .align = FlexAlign::Stretch,
+      .gap = 2.0F * scale,
+      .padding = Style::spaceMd * scale,
+      .fill = colorSpecFromRole(ColorRole::SurfaceContainerHighest, 0.30F),
+      .radius = Style::scaledRadiusMd(scale),
+      .border = colorSpecFromRole(ColorRole::OutlineVariant, 0.45F),
+      .borderWidth = Style::borderWidth,
+  });
+  for (const std::string& line : lines) {
+    const bool header = !line.empty() && line[0] != '+' && line[0] != '-' && line[0] != ' ' && line != "(no text differences)"
+        && line.find("more changed lines") == std::string::npos;
+    card->addChild(makeLabel(
+        line, (header ? Style::fontSizeBody : Style::fontSizeCaption) * scale,
+        colorSpecFromRole(line.starts_with("+") ? ColorRole::Primary
+                            : line.starts_with("-") ? ColorRole::Error
+                                                    : header ? ColorRole::OnSurface : ColorRole::OnSurfaceVariant),
+        header ? FontWeight::Bold : FontWeight::Normal
+    ));
+  }
+  page->addChild(std::move(card));
+  const bool blocked = m_windowRuleDraft.has_value() || m_workspaceRuleDraft.has_value()
+      || m_tableDraft.has_value();
+  if (blocked) {
+    page->addChild(makeLabel(
+        "Save or cancel the open rule editor before applying.", Style::fontSizeCaption * scale,
+        colorSpecFromRole(ColorRole::Error)
+    ));
+  }
+  auto actions = ui::row({
+      .align = FlexAlign::Center,
+      .justify = FlexJustify::End,
+      .gap = Style::spaceSm * scale,
+      .fillWidth = true,
+  });
+  actions->addChild(ui::button({
+      .text = "Back",
+      .fontSize = Style::fontSizeCaption * scale,
+      .variant = ButtonVariant::Ghost,
+      .minHeight = Style::controlHeightSm * scale,
+      .paddingV = Style::spaceXs * scale,
+      .paddingH = Style::spaceSm * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .onClick =
+          [this]() {
+            m_reviewOpen = false;
+            requestRebuild();
+          },
+  }));
+  actions->addChild(ui::button({
+      .text = "Confirm Apply",
+      .fontSize = Style::fontSizeCaption * scale,
+      .enabled = !blocked,
+      .variant = ButtonVariant::Primary,
+      .minHeight = Style::controlHeightSm * scale,
+      .paddingV = Style::spaceXs * scale,
+      .paddingH = Style::spaceSm * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .onClick =
+          [this]() {
+            m_reviewOpen = false;
+            applyChanges();
+          },
+  }));
+  page->addChild(std::move(actions));
+  return page;
+}
+
+bool SettingsWindow::canTryDisplays() const {
+  return m_activePage == Page::Displays && m_outputsStore.dirty() && m_outputsStore.loaded()
+      && !m_store.dirty() && !m_icons.dirty() && !m_cursorDraft.dirty() && !m_defaultApps.dirty()
+      && !m_windowRuleDraft.has_value() && !m_workspaceRuleDraft.has_value() && !m_tableDraft.has_value()
+      && m_trialId.empty();
+}
+
+void SettingsWindow::resetTrialState() {
+  m_trialTimer.stop();
+  m_trialId.clear();
+  m_trialTokenPath.clear();
+  m_trialDeadlineMs = 0;
+  m_trialShownSeconds = -1;
+}
+
+void SettingsWindow::adoptPendingTrial() {
+  const trial::Pending pending = trial::pending(m_state.configPath);
+  if (!pending.active) {
+    return;
+  }
+  m_trialId = pending.id;
+  m_trialTokenPath = pending.tokenPath;
+  m_trialDeadlineMs = pending.deadlineEpochMs;
+  m_trialShownSeconds = -1;
+  updateTrialState();
+  m_trialTimer.startRepeating(std::chrono::milliseconds(500), [this]() { updateTrialState(); });
+}
+
+void SettingsWindow::reloadAfterTrial(std::string_view notice) {
+  resetTrialState();
+  reloadConfiguration();
+  m_applyNotice = std::string(notice);
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+void SettingsWindow::updateTrialState() {
+  if (m_trialId.empty()) {
+    m_trialTimer.stop();
+    return;
+  }
+  std::error_code ec;
+  if (std::filesystem::exists(m_trialTokenPath, ec) && !ec) {
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+                         std::chrono::system_clock::now().time_since_epoch()
+    )
+                         .count();
+    const long long remainingMs = std::max(0LL, m_trialDeadlineMs - now);
+    const int seconds = static_cast<int>((remainingMs + 999) / 1000);
+    if (seconds != m_trialShownSeconds) {
+      m_trialShownSeconds = seconds;
+      m_applyNotice = std::format(
+          "Trying display changes. Press Keep to keep them; otherwise the previous settings will be restored "
+          "automatically in {} second{}.",
+          seconds, seconds == 1 ? "" : "s"
+      );
+      m_applyNoticeError = false;
+      requestRebuild();
+    }
+    return;
+  }
+
+  const trial::Outcome result = trial::outcome(m_trialId);
+  if (result.ended) {
+    if (result.restored) {
+      reloadAfterTrial("The display trial ended and the previous settings were restored automatically.");
+    } else if (result.kept) {
+      resetTrialState();
+      m_applyNotice = "Kept the display changes.";
+      m_applyNoticeError = false;
+      requestRebuild();
+    } else {
+      resetTrialState();
+      m_applyNotice = "The display trial ended. Check the display overrides before continuing.";
+      m_applyNoticeError = true;
+      requestRebuild();
+    }
+  }
+}
+
+void SettingsWindow::keepTrial() {
+  if (m_trialId.empty()) {
+    return;
+  }
+  std::string error;
+  if (!trial::keep(m_trialId, &error)) {
+    m_applyNotice = error.empty() ? "Could not keep the display trial." : error;
+    m_applyNoticeError = true;
+    requestRebuild();
+    return;
+  }
+  resetTrialState();
+  m_applyNotice = "Kept the display changes.";
+  m_applyNoticeError = false;
+  requestRebuild();
+}
+
+void SettingsWindow::revertTrial() {
+  if (m_trialId.empty()) {
+    return;
+  }
+  std::string error;
+  if (!trial::restoreNow(m_trialId, &error)) {
+    m_applyNotice = error.empty() ? "Could not restore the previous display settings." : error;
+    m_applyNoticeError = true;
+    requestRebuild();
+    return;
+  }
+  reloadAfterTrial("Restored the previous display settings.");
+}
+
+void SettingsWindow::tryChanges() {
+  applyChanges(true);
 }
 
 void SettingsWindow::reloadIconThemes() {
@@ -990,8 +1493,77 @@ void SettingsWindow::resetAutostartPage() {
   requestRebuild();
 }
 
+void SettingsWindow::refreshLiveState() {
+  if (m_windowRulePickerOpen && m_activePage == Page::WindowRules) {
+    window_rules::WindowList list = window_rules::listWindows();
+    auto areas = window_rules::listUsableAreas();
+    std::string signature;
+    for (const window_rules::WindowInfo& window : list.windows) {
+      signature += window.id + "|" + window.appId + "|" + window.title + "|" + window.output + "|"
+          + std::to_string(window.x) + "," + std::to_string(window.y) + "," + std::to_string(window.w) + ","
+          + std::to_string(window.h) + "|" + (window.visible ? "1" : "0") + (window.focused ? "F" : "")
+          + (window.floating ? "L" : "") + "\n";
+    }
+    for (const auto& [name, area] : areas) {
+      signature += name + ":" + std::to_string(area.width) + "x" + std::to_string(area.height) + "@"
+          + std::to_string(area.x) + "," + std::to_string(area.y) + "\n";
+    }
+    signature += list.error;
+    if (signature != m_liveWindowsSignature) {
+      m_liveWindowsSignature = std::move(signature);
+      m_windowRuleWindows = std::move(list.windows);
+      m_windowRuleWindowsError = std::move(list.error);
+      m_windowRuleUsableAreas = std::move(areas);
+      requestRebuild();
+    }
+    return;
+  }
+  if (m_activePage == Page::RulesDevices && m_tableTab == "layer_rule") {
+    std::string error;
+    std::vector<umbriel::LayerSurface> layers = umbriel::listLayers(&error);
+    std::string signature;
+    for (const umbriel::LayerSurface& layer : layers) {
+      signature += layer.namespaceName + "|" + layer.layer + "|" + layer.output + "\n";
+    }
+    signature += error;
+    std::string current;
+    for (const umbriel::LayerSurface& layer : m_tableLayers) {
+      current += layer.namespaceName + "|" + layer.layer + "|" + layer.output + "\n";
+    }
+    current += m_tableLayersError;
+    if (signature != current) {
+      m_tableLayers = std::move(layers);
+      m_tableLayersError = std::move(error);
+      requestRebuild();
+    }
+    return;
+  }
+  if (m_activePage == Page::Displays) {
+    std::string error;
+    std::vector<umbriel::Output> outputs = umbriel::listOutputs(&error);
+    if (!error.empty() && outputs.empty()) {
+      return;
+    }
+    std::string signature;
+    for (const umbriel::Output& output : outputs) {
+      signature += output.name + "|" + output.description + "|" + output.mode + "|"
+          + std::to_string(output.width) + "x" + std::to_string(output.height) + "@"
+          + std::to_string(output.x) + "," + std::to_string(output.y) + "|"
+          + std::format("{:.4F}", output.scale) + "|" + output.transform + "|"
+          + (output.enabled ? "1" : "0") + "\n";
+    }
+    if (signature != m_liveOutputsSignature) {
+      m_liveOutputsSignature = std::move(signature);
+      m_state.outputs = std::move(outputs);
+      m_state.compositorRunning = m_state.compositorRunning || !m_state.outputs.empty();
+      requestRebuild();
+    }
+  }
+}
+
 void SettingsWindow::discardChanges() {
   m_pendingResetPage = false;
+  m_reviewOpen = false;
   m_store.discard();
   m_outputsStore.discard();
   m_icons.discard();
@@ -1012,8 +1584,13 @@ void SettingsWindow::discardChanges() {
   m_windowRuleWindows.clear();
   m_windowRuleWindowsError.clear();
   m_windowRuleCaptureNotice.clear();
+  m_tableDraft.reset();
+  m_tableEditIndex.reset();
+  m_tableNotice.clear();
+  m_tableNoticeError = false;
   refreshWorkspaceRules();
   refreshWindowRules();
+  refreshTableRules();
   m_applyNotice.clear();
   m_applyNoticeError = false;
   if (!m_store.loadError().empty()) {
@@ -1059,6 +1636,7 @@ void SettingsWindow::reloadManagedStore() {
   refreshOutputLayout();
   refreshWorkspaceRules();
   refreshWindowRules();
+  refreshTableRules();
   syncCursorDraft();
   captureAdvancedBaseline();
   refreshHotCorners();
@@ -1078,6 +1656,12 @@ void SettingsWindow::reloadConfiguration() {
   }
   if (m_workspaceRuleDraft.has_value()) {
     m_applyNotice = "Save or cancel the workspace rule editor before reloading the configuration.";
+    m_applyNoticeError = false;
+    requestRebuild();
+    return;
+  }
+  if (m_tableDraft.has_value()) {
+    m_applyNotice = "Save or cancel the rules editor before reloading the configuration.";
     m_applyNoticeError = false;
     requestRebuild();
     return;
@@ -1106,8 +1690,19 @@ void SettingsWindow::reloadConfiguration() {
   requestRebuild();
 }
 
-void SettingsWindow::applyChanges() {
+void SettingsWindow::applyChanges(bool trialMode) {
   m_pendingResetPage = false;
+  if (trialMode) {
+    if (m_store.dirty() || m_icons.dirty() || m_cursorDraft.dirty() || m_defaultApps.dirty()) {
+      m_applyNotice = "Try applies display changes only. Apply or discard the other pending edits first.";
+      m_applyNoticeError = true;
+      requestRebuild();
+      return;
+    }
+    if (!canTryDisplays()) {
+      return;
+    }
+  }
   if (m_windowRuleDraft.has_value()) {
     m_applyNotice = "Save or cancel the window rule editor before applying.";
     m_applyNoticeError = true;
@@ -1116,6 +1711,12 @@ void SettingsWindow::applyChanges() {
   }
   if (m_workspaceRuleDraft.has_value()) {
     m_applyNotice = "Save or cancel the workspace rule editor before applying.";
+    m_applyNoticeError = true;
+    requestRebuild();
+    return;
+  }
+  if (m_tableDraft.has_value()) {
+    m_applyNotice = "Save or cancel the rules editor before applying.";
     m_applyNoticeError = true;
     requestRebuild();
     return;
@@ -1255,8 +1856,35 @@ void SettingsWindow::applyChanges() {
   bool storeReloadFailed = false;
   std::string publishError;
   std::string storeReloadError;
+  trial::ArmResult trialArm;
+  if (trialMode) {
+    trialArm = trial::arm(m_state.configPath, managedFiles, 30);
+    if (!trialArm.ok) {
+      m_applyNotice = trialArm.error.empty() ? "Could not start the display trial." : trialArm.error;
+      m_applyNoticeError = true;
+      requestRebuild();
+      return;
+    }
+  }
   if (!managedFiles.empty()) {
     const settings::ApplyResult result = settings::publishManagedFiles(m_state.configPath, managedFiles);
+    if (trialMode && !result.ok) {
+      std::string rollbackError;
+      const bool restored = trial::restoreNow(trialArm.id, &rollbackError);
+      resetTrialState();
+      if (restored) {
+        m_state = umbriel::query(m_state.configPath);
+        reloadManagedStore();
+      }
+      std::string message = "Could not apply display changes: " + result.error;
+      message += restored ? "\nThe previous display settings were restored."
+                          : "\nRollback failed: " + rollbackError;
+      m_applyNotice = std::move(message);
+      m_applyNoticeError = true;
+      kLog.warn("display trial failed: {}", result.error);
+      requestRebuild();
+      return;
+    }
     published = result.managedWritten;
     includeChanged = result.includeChanged;
     reloadFailed = result.reloadFailed;
@@ -1307,6 +1935,7 @@ void SettingsWindow::applyChanges() {
       refreshWorkspaces();
       refreshWorkspaceRules();
       refreshWindowRules();
+      refreshTableRules();
       clearAdvancedCaches();
       captureAdvancedBaseline();
       refreshHotCorners();
@@ -1385,7 +2014,17 @@ void SettingsWindow::applyChanges() {
   }
   m_applyNotice = std::move(message);
   m_applyNoticeError = false;
-  kLog.info("settings applied (includeChanged={})", includeChanged);
+  m_reviewOpen = false;
+  saveDraft();
+  if (trialMode) {
+    m_trialId = trialArm.id;
+    m_trialTokenPath = trialArm.tokenPath;
+    m_trialDeadlineMs = trialArm.deadlineEpochMs;
+    m_trialShownSeconds = -1;
+    m_trialTimer.startRepeating(std::chrono::milliseconds(500), [this]() { updateTrialState(); });
+    updateTrialState();
+  }
+  kLog.info("settings applied (includeChanged={}, trial={})", includeChanged, trialMode);
   requestRebuild();
 }
 

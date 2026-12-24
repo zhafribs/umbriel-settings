@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace files {
 
@@ -17,5 +19,15 @@ namespace files {
   // backup path, or an empty path when the source does not exist. Best effort:
   // an unwritable backup directory must not block a settings write.
   [[nodiscard]] std::filesystem::path backupFile(const std::filesystem::path& path);
+
+  struct BackupInfo {
+    std::filesystem::path path;
+    std::filesystem::path target;
+    std::uintmax_t size = 0;
+  };
+
+  [[nodiscard]] std::vector<BackupInfo> listBackups();
+  [[nodiscard]] bool restoreBackup(const std::filesystem::path& backup, std::string* error = nullptr);
+  [[nodiscard]] bool deleteBackup(const std::filesystem::path& backup, std::string* error = nullptr);
 
 } // namespace files

@@ -4,6 +4,7 @@
 #include "core/storage/file_io.h"
 #include "core/storage/include_manager.h"
 #include "core/storage/settings_store.h"
+#include "core/storage/trial.h"
 #include "core/system/umbriel.h"
 
 #include <cstdlib>
@@ -137,6 +138,15 @@ namespace {
     expect(reloaded.remove("appearance.corner_radius"), "store removes a key");
     expect(reloaded.save(&error), "store saves after removal");
     expect(!reloaded.contains("appearance.corner_radius"), "store removal persists");
+
+    settings::Store draftStore(path);
+    expect(draftStore.loadText("[appearance]\ncorner_radius = 18\n", &error), "store loads draft text");
+    expect(draftStore.dirty(), "draft text marks the store dirty");
+    expect(
+        draftStore.get("appearance.corner_radius") != nullptr
+            && draftStore.get("appearance.corner_radius")->value<int>().value_or(0) == 18,
+        "draft text populates the store"
+    );
   }
 
   void testBackupCollision(const std::filesystem::path& directory) {
@@ -354,6 +364,79 @@ namespace {
     expect(umbriel::keybindChordLess("Mod+Shift+2", "Mod+Shift+10"), "key numbers sort numerically");
   }
 
+  void testBackupRestore(const std::filesystem::path& directory) {
+    const std::filesystem::path target = directory / "backup-restore" / "sample.toml";
+    std::filesystem::create_directories(target.parent_path());
+    {
+      std::ofstream out(target);
+      out << "before = 1\n";
+    }
+    const std::filesystem::path backup = files::backupFile(target);
+    expect(!backup.empty(), "backup created for restore test");
+    {
+      std::ofstream out(target);
+      out << "after = 2\n";
+    }
+    bool found = false;
+    for (const files::BackupInfo& info : files::listBackups()) {
+      if (info.path == backup && info.target == target) {
+        found = true;
+      }
+    }
+    expect(found, "backup list reports target metadata");
+    std::string error;
+    expect(files::restoreBackup(backup, &error), "backup restores: " + error);
+    std::string restored;
+    expect(files::readText(target, restored), "restored target is readable");
+    expect(restored == "before = 1\n", "backup restores previous content");
+    expect(files::deleteBackup(backup, &error), "backup deletes: " + error);
+    expect(!std::filesystem::exists(backup), "deleted backup is gone");
+    expect(!files::restoreBackup(directory / "not-a-backup.bak", &error), "outside backups are refused");
+  }
+
+  void testTrial(const std::filesystem::path& directory) {
+    const std::filesystem::path config = directory / "trial-config.toml";
+    const std::filesystem::path managed = directory / "trial-outputs.toml";
+    {
+      std::ofstream out(config);
+      out << "[include.optional]\nfiles = [\"trial-outputs.toml\"]\n";
+    }
+    {
+      std::ofstream out(managed);
+      out << "[output.eDP-1]\nscale = 1.0\n";
+    }
+
+    const trial::ArmResult armed = trial::arm(
+        config, {{.path = managed, .content = "[output.eDP-1]\nscale = 1.5\n"}}, 60, false
+    );
+    expect(armed.ok, "trial arms snapshot without spawning watcher: " + armed.error);
+    expect(std::filesystem::exists(trial::tokenPath()), "trial writes a token");
+
+    {
+      std::ofstream out(managed);
+      out << "[output.eDP-1]\nscale = 1.5\n";
+    }
+    expect(trial::pending(config).active, "trial is reported pending for its config");
+
+    std::string error;
+    expect(trial::restoreNow(armed.id, &error), "trial restores immediately: " + error);
+    std::string restored;
+    expect(files::readText(managed, restored), "trial managed file is readable");
+    expect(restored.find("scale = 1.0") != std::string::npos, "trial restores the previous content");
+    expect(!std::filesystem::exists(trial::tokenPath()), "trial consumes its token");
+
+    const trial::Outcome outcome = trial::outcome(armed.id);
+    expect(outcome.ended && outcome.restored, "trial records a restored outcome");
+
+    const trial::ArmResult kept = trial::arm(
+        config, {{.path = managed, .content = "[output.eDP-1]\nscale = 2.0\n"}}, 60, false
+    );
+    expect(kept.ok, "second trial arms");
+    expect(trial::keep(kept.id, &error), "trial can be kept");
+    expect(!std::filesystem::exists(trial::tokenPath()), "keeping removes the token");
+    expect(!trial::pending(config).active, "kept trial is no longer pending");
+  }
+
   void testApply(const std::filesystem::path& directory) {
     if (!command::exists("umbriel")) {
       std::cerr << "SKIP: apply test (umbriel is not on PATH)\n";
@@ -398,6 +481,8 @@ int main() {
   testKeybindParsing();
   testCursorEffectChoices();
   testKeybindDisplay();
+  testBackupRestore(root);
+  testTrial(root);
   testApplySplit(root);
   testApply(root);
 

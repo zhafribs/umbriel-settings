@@ -60,6 +60,7 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
       : m_activePage == Page::Input                               ? "Search input…"
       : m_activePage == Page::Layout                              ? "Search layout…"
       : m_activePage == Page::WindowRules                         ? "Search window rules…"
+      : m_activePage == Page::RulesDevices                        ? "Search rules and devices…"
       : m_activePage == Page::Icons                               ? "Search icon themes…"
       : m_activePage == Page::Cursors                             ? "Search cursor themes…"
       : m_activePage == Page::HotCorners                          ? "Search hot corners…"
@@ -156,7 +157,56 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
     }));
   }
 
+  if (!m_trialId.empty()) {
+    const long long remainingMs = std::max(0LL, m_trialDeadlineMs - [this]() {
+      return std::chrono::duration_cast<std::chrono::milliseconds>(
+                 std::chrono::system_clock::now().time_since_epoch()
+      )
+          .count();
+    }());
+    filters->addChild(makeLabel(
+        std::format("Trial · {}s", (remainingMs + 999) / 1000), Style::fontSizeCaption * scale,
+        colorSpecFromRole(ColorRole::OnSurfaceVariant), FontWeight::Bold
+    ));
+    filters->addChild(ui::button({
+        .text = "Keep",
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Outline,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .styleRadius = Style::radiusMd,
+        .styleRadiusScale = scale,
+        .onClick = [this]() { keepTrial(); },
+    }));
+    filters->addChild(ui::button({
+        .text = "Go back",
+        .fontSize = Style::fontSizeCaption * scale,
+        .variant = ButtonVariant::Ghost,
+        .minHeight = Style::controlHeightSm * scale,
+        .paddingV = Style::spaceXs * scale,
+        .paddingH = Style::spaceSm * scale,
+        .styleRadius = Style::radiusMd,
+        .styleRadiusScale = scale,
+        .onClick = [this]() { revertTrial(); },
+    }));
+  }
+
   if (hasPendingChanges()) {
+    if (canTryDisplays()) {
+      filters->addChild(ui::button({
+          .text = "Try",
+          .fontSize = Style::fontSizeCaption * scale,
+          .enabled = canTryDisplays(),
+          .variant = ButtonVariant::Outline,
+          .minHeight = Style::controlHeightSm * scale,
+          .paddingV = Style::spaceXs * scale,
+          .paddingH = Style::spaceSm * scale,
+          .styleRadius = Style::radiusMd,
+          .styleRadiusScale = scale,
+          .onClick = [this]() { tryChanges(); },
+      }));
+    }
     filters->addChild(ui::button({
         .text = "Discard",
         .fontSize = Style::fontSizeCaption * scale,
@@ -179,7 +229,7 @@ std::unique_ptr<Node> SettingsWindow::buildFilterRow(float scale) {
         .paddingH = Style::spaceSm * scale,
         .styleRadius = Style::radiusMd,
         .styleRadiusScale = scale,
-        .onClick = [this]() { applyChanges(); },
+        .onClick = [this]() { openReview(); },
     }));
   }
 
@@ -302,11 +352,9 @@ bool SettingsWindow::pageSupportsReset() const {
   case Page::Input:
   case Page::Layout:
   case Page::WindowRules:
+  case Page::RulesDevices:
   case Page::HotCorners:
   case Page::Autostart:
-  case Page::Icons:
-  case Page::Cursors:
-  case Page::DefaultApps:
     return true;
   default:
     return false;
@@ -342,6 +390,9 @@ void SettingsWindow::resetCurrentPage() {
     break;
   case Page::WindowRules:
     resetWindowRules();
+    break;
+  case Page::RulesDevices:
+    resetTableRules();
     break;
   case Page::HotCorners:
     resetHotCornersPage();
@@ -430,6 +481,11 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
   content->setAlign(FlexAlign::Stretch);
   content->setGap(Style::spaceMd * scale);
 
+  if (m_reviewOpen) {
+    content = static_cast<Flex*>(content->addChild(buildReviewPage(scale)));
+    return scroll;
+  }
+
   auto pageColumn = ui::column({
       .align = FlexAlign::Stretch,
       .gap = Style::spaceMd * scale,
@@ -473,6 +529,9 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
     case Page::WindowRules:
       content->addChild(buildWindowRulesPage(renderer, scale, *header));
       break;
+    case Page::RulesDevices:
+      content->addChild(buildRulesDevicesPage(renderer, scale, *header));
+      break;
     case Page::HotCorners:
       content->addChild(buildHotCornersPage(renderer, scale, *header));
       break;
@@ -487,6 +546,9 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
       break;
     case Page::Advanced:
       content->addChild(buildAdvancedPage(renderer, scale, *header));
+      break;
+    case Page::Backups:
+      content->addChild(buildBackupsPage(renderer, scale, *header));
       break;
     case Page::Overview:
     case Page::General:
@@ -515,10 +577,14 @@ std::unique_ptr<Node> SettingsWindow::buildContent(Renderer& renderer, float sca
     case Page::Autostart:
       content->addChild(buildAutostartPage(renderer, scale, *header));
       break;
+    case Page::Backups:
+      content->addChild(buildBackupsPage(renderer, scale, *header));
+      break;
     case Page::Appearance:
     case Page::Input:
     case Page::Layout:
     case Page::WindowRules:
+    case Page::RulesDevices:
     case Page::HotCorners:
     case Page::Icons:
     case Page::Cursors:

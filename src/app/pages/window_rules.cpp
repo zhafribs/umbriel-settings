@@ -924,6 +924,53 @@ std::unique_ptr<Node> SettingsWindow::buildWindowRulePicker(float scale) {
       .fillWidth = true,
   });
   pickerActions->addChild(ui::button({
+      .text = "Use focused window",
+      .fontSize = Style::fontSizeCaption * scale,
+      .variant = ButtonVariant::Outline,
+      .minHeight = Style::controlHeightSm * scale,
+      .paddingV = Style::spaceXs * scale,
+      .paddingH = Style::spaceSm * scale,
+      .radius = Style::scaledRadiusMd(scale),
+      .onClick =
+          [this]() {
+            std::string error;
+            const umbriel::FocusedWindowInfo focused = umbriel::focusedWindow(&error);
+            if (!focused.found) {
+              m_windowRuleCaptureNotice = error.empty()
+                  ? "No focused window was reported by Umbriel."
+                  : "Could not use the focused window: " + error;
+              requestRebuild();
+              return;
+            }
+            window_rules::WindowInfo info;
+            info.id = focused.id;
+            info.appId = focused.appId;
+            info.title = focused.title;
+            const window_rules::GeometryKeys keys = window_rules::geometryKeys(m_schema);
+            nlohmann::json rule = window_rules::detectRule(info, std::nullopt, m_schema, m_windowRuleCapture);
+            if (!window_rules::hasSelectors(rule)) {
+              m_windowRuleCaptureNotice =
+                  "No selector was captured from the focused window. Enable Application ID or Title.";
+              requestRebuild();
+              return;
+            }
+            std::string notice = "Captured focused window "
+                + (focused.appId.empty() ? focused.title : focused.appId) + ".";
+            if (m_windowRuleCapture.size && !keys.hasSize()) {
+              notice += " The installed schema exposes no floating-size key.";
+            }
+            m_windowRuleDraft = std::move(rule);
+            m_windowRuleEditIndex.reset();
+            m_windowRuleEditFingerprint.clear();
+            m_windowRuleError.clear();
+            m_windowRuleFieldsExpanded = false;
+            m_windowRuleCaptureAdvanced = false;
+            m_windowRulePickerOpen = false;
+            m_windowRuleCaptureNotice = std::move(notice);
+            requestRebuild();
+          },
+  }));
+  pickerActions->addChild(ui::button({
       .text = "Refresh",
       .fontSize = Style::fontSizeCaption * scale,
       .variant = ButtonVariant::Outline,

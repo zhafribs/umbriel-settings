@@ -339,6 +339,125 @@ namespace umbriel {
     return state;
   }
 
+  std::vector<Output> listOutputs(std::string* error) {
+    std::vector<Output> outputs;
+    const command::Result result = command::run({"umbriel", "outputs", "--json"});
+    if (!result.ok() || result.out.empty()) {
+      if (error != nullptr) {
+        *error = trim(result.err);
+        if (error->empty()) {
+          *error = trim(result.out);
+        }
+        if (error->empty()) {
+          *error = "umbriel outputs --json failed";
+        }
+      }
+      return outputs;
+    }
+    try {
+      const nlohmann::json document = nlohmann::json::parse(result.out);
+      if (document.is_array()) {
+        parseOutputs(document, outputs);
+      }
+    } catch (const nlohmann::json::exception& parseError) {
+      if (error != nullptr) {
+        *error = std::string("could not parse outputs: ") + parseError.what();
+      }
+      outputs.clear();
+    }
+    return outputs;
+  }
+
+  std::vector<LayerSurface> listLayers(std::string* error) {
+    std::vector<LayerSurface> layers;
+    const command::Result result = command::run({"umbriel", "layers", "--json"});
+    if (!result.ok() || result.out.empty()) {
+      if (error != nullptr) {
+        *error = trim(result.err);
+        if (error->empty()) {
+          *error = "umbriel layers --json failed";
+        }
+      }
+      return layers;
+    }
+    try {
+      const nlohmann::json document = nlohmann::json::parse(result.out);
+      const nlohmann::json* value = &document;
+      if (document.is_object()) {
+        const auto found = document.find("value");
+        if (found == document.end() || !found->is_array()) {
+          if (error != nullptr) {
+            *error = "layer list has no value array";
+          }
+          return layers;
+        }
+        value = &*found;
+      }
+      if (!value->is_array()) {
+        return layers;
+      }
+      for (const nlohmann::json& entry : *value) {
+        if (!entry.is_object()) {
+          continue;
+        }
+        const std::string name = jsonString(entry, "namespace");
+        if (name.empty()) {
+          continue;
+        }
+        layers.push_back(LayerSurface{
+            .namespaceName = name,
+            .layer = jsonString(entry, "layer"),
+            .output = jsonString(entry, "output"),
+        });
+      }
+    } catch (const nlohmann::json::exception& parseError) {
+      if (error != nullptr) {
+        *error = std::string("could not parse layers: ") + parseError.what();
+      }
+      layers.clear();
+    }
+    return layers;
+  }
+
+  FocusedWindowInfo focusedWindow(std::string* error) {
+    FocusedWindowInfo info;
+    const command::Result result = command::run({"umbriel", "focused-window", "--json"});
+    if (!result.ok() || result.out.empty()) {
+      if (error != nullptr) {
+        *error = trim(result.err);
+        if (error->empty()) {
+          *error = "umbriel focused-window --json failed";
+        }
+      }
+      return info;
+    }
+    try {
+      const nlohmann::json document = nlohmann::json::parse(result.out);
+      const nlohmann::json* value = &document;
+      if (document.is_object()) {
+        const auto found = document.find("value");
+        if (found != document.end() && found->is_object()) {
+          value = &*found;
+        }
+      }
+      if (!value->is_object()) {
+        return info;
+      }
+      info.appId = jsonString(*value, "app_id");
+      info.title = jsonString(*value, "title");
+      info.id = jsonString(*value, "id");
+      info.found = !info.appId.empty() || !info.title.empty();
+      if (!info.found && error != nullptr) {
+        *error = "no focused window";
+      }
+    } catch (const nlohmann::json::exception& parseError) {
+      if (error != nullptr) {
+        *error = std::string("could not parse focused window: ") + parseError.what();
+      }
+    }
+    return info;
+  }
+
   std::vector<std::string> parseCursorEffectChoices(std::string_view json) {
     std::vector<std::string> choices;
     try {
@@ -470,6 +589,7 @@ namespace umbriel {
             {"panel-toggle session", "Open power menu"},
             {"panel-toggle wallpaper", "Open wallpaper picker"},
             {"panel-toggle kenn/keybind-cheatsheet:cheatsheet", "Open keybind cheatsheet"},
+            {"panel-toggle soul/umbriel-keybinds:panel", "Open keybind cheatsheet"},
             {"settings-toggle", "Open Noctalia Settings"},
             {"window-switcher hold", "Window switcher"},
             {"window-switcher hold reverse", "Window switcher (reverse)"},
@@ -674,6 +794,10 @@ namespace umbriel {
         {"window-move-down", "Move window down"},
         {"window-move-to-workspace-next", "Move window to next workspace"},
         {"window-move-to-workspace-previous", "Move window to previous workspace"},
+        {"column-move-to-workspace-next", "Move column to next workspace"},
+        {"column-move-to-workspace-previous", "Move column to previous workspace"},
+        {"config-reload", "Reload config"},
+        {"cheatsheet-toggle", "Toggle keybind cheatsheet"},
         {"window-swap-left", "Swap window left"},
         {"window-swap-right", "Swap window right"},
         {"window-consume-left", "Move window into column left"},

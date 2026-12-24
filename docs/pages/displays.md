@@ -11,8 +11,8 @@
 - The arrangement viewport has draggable monitor rectangles; positions snap when edges align
 - Output sections are written as `[output.<connector>]` overrides in `umbriel-outputs.toml`
 - Reset an individual output or all display overrides; **Reset Displays** lives in the filter row with confirmation
-- Apply and Discard appear in the filter row when changes are pending
-- Refresh re-reads the live output state
+- Apply and Discard appear in the filter row when changes are pending; **Try** publishes display-only changes as a trial. A trial shows Keep and Go back controls and an automatic detached rollback 30 seconds after it starts unless kept.
+- The page polls `umbriel outputs --json` in the background for live output/state changes without discarding edits
 
 Live output-management preview is still later work; dragging updates the managed position values and the normal validated config reload applies them.
 

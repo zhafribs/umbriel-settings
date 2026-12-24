@@ -8,6 +8,7 @@
 #include "core/log.h"
 #include "core/ui_strings.h"
 #include "core/system/umbriel.h"
+#include "core/storage/trial.h"
 #include "render/codecs/codecs.h"
 #include "ui/controls/input.h"
 
@@ -35,6 +36,7 @@ namespace {
     float scale = 1.0F;
     std::filesystem::path configPath = umbriel::defaultConfigPath();
     std::string page = "overview";
+    std::filesystem::path watchTrial;
   };
 
   std::string keyNameLabel(std::string_view name) {
@@ -188,6 +190,14 @@ namespace {
         options.page = argv[++i];
         continue;
       }
+      if (arg == "--watch-trial") {
+        if (i + 1 >= argc) {
+          error = "--watch-trial requires a token path";
+          return std::nullopt;
+        }
+        options.watchTrial = argv[++i];
+        continue;
+      }
       error = std::format("unknown option: {}", arg);
       return std::nullopt;
     }
@@ -227,6 +237,9 @@ int main(int argc, char** argv) {
   if (options->version) {
     std::cout << "umbriel-settings " << UMBRIEL_SETTINGS_VERSION << '\n';
     return 0;
+  }
+  if (!options->watchTrial.empty()) {
+    return trial::watch(options->watchTrial);
   }
 
   setApplicationIdentity({.name = "umbriel-settings", .envPrefix = "UMBRIEL_SETTINGS"});

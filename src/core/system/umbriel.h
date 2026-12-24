@@ -54,6 +54,19 @@ namespace umbriel {
     std::string options;
   };
 
+  struct LayerSurface {
+    std::string namespaceName;
+    std::string layer;
+    std::string output;
+  };
+
+  struct FocusedWindowInfo {
+    bool found = false;
+    std::string id;
+    std::string appId;
+    std::string title;
+  };
+
   enum class KeybindCategory {
     Applications,
     Noctalia,
@@ -120,6 +133,9 @@ namespace umbriel {
   [[nodiscard]] constexpr std::string_view managedOutputsFileName() { return "umbriel-outputs.toml"; }
 
   [[nodiscard]] State query(const std::filesystem::path& configPath);
+  [[nodiscard]] std::vector<Output> listOutputs(std::string* error = nullptr);
+  [[nodiscard]] std::vector<LayerSurface> listLayers(std::string* error = nullptr);
+  [[nodiscard]] FocusedWindowInfo focusedWindow(std::string* error = nullptr);
   [[nodiscard]] std::vector<Keybind> parseKeybindsJson(std::string_view json);
   [[nodiscard]] std::vector<std::string> parseCursorEffectChoices(std::string_view json);
   [[nodiscard]] bool includePresent(const std::filesystem::path& configPath, std::string_view fileName);

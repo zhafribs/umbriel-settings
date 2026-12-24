@@ -22,6 +22,7 @@ namespace settings {
     [[nodiscard]] const std::filesystem::path& path() const noexcept { return m_path; }
 
     [[nodiscard]] bool load(std::string* error = nullptr);
+    [[nodiscard]] bool loadText(std::string_view content, std::string* error = nullptr);
     [[nodiscard]] bool save(std::string* error = nullptr);
     void discard();
     void markSaved();

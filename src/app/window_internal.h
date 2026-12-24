@@ -5,6 +5,7 @@
 #include "app/palette.h"
 #include "app/schema_form.h"
 #include "core/storage/apply.h"
+#include "core/storage/file_io.h"
 #include "core/system/external_edits.h"
 #include "core/system/gsettings.h"
 #include "core/log.h"
@@ -54,6 +55,59 @@
 
 
 namespace settings_ui {
+
+  namespace {
+    [[nodiscard]] nlohmann::json optionalStringJson(const std::optional<std::string>& value) {
+      return value.has_value() ? nlohmann::json(*value) : nlohmann::json(nullptr);
+    }
+
+    [[nodiscard]] std::vector<std::string> lineDiff(std::string_view before, std::string_view after) {
+      std::vector<std::string> oldLines;
+      std::vector<std::string> newLines;
+      const auto split = [](std::string_view text, std::vector<std::string>& lines) {
+        std::size_t start = 0;
+        while (start <= text.size()) {
+          const std::size_t end = text.find('\n', start);
+          lines.emplace_back(text.substr(start, end == std::string_view::npos ? text.size() - start : end - start));
+          if (end == std::string_view::npos) {
+            break;
+          }
+          start = end + 1;
+        }
+      };
+      split(before, oldLines);
+      split(after, newLines);
+      const std::size_t n = oldLines.size();
+      const std::size_t m = newLines.size();
+      std::vector<std::vector<int>> lcs(n + 1, std::vector<int>(m + 1, 0));
+      for (std::size_t i = n; i-- > 0;) {
+        for (std::size_t j = m; j-- > 0;) {
+          lcs[i][j] = oldLines[i] == newLines[j] ? lcs[i + 1][j + 1] + 1
+                                                 : std::max(lcs[i + 1][j], lcs[i][j + 1]);
+        }
+      }
+      std::vector<std::string> out;
+      std::size_t i = 0;
+      std::size_t j = 0;
+      while (i < n && j < m) {
+        if (oldLines[i] == newLines[j]) {
+          ++i;
+          ++j;
+        } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+          out.push_back("- " + oldLines[i++]);
+        } else {
+          out.push_back("+ " + newLines[j++]);
+        }
+      }
+      while (i < n) {
+        out.push_back("- " + oldLines[i++]);
+      }
+      while (j < m) {
+        out.push_back("+ " + newLines[j++]);
+      }
+      return out;
+    }
+  } // namespace
 
   constexpr Logger kLog("window");
 

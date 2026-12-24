@@ -7,11 +7,15 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 > `umbriel-outputs.toml` instead of the shared `umbriel-settings.toml`,
 > icon/cursor edits also update `xsettingsd/xsettingsd.conf` when present,
 > running `umbriel-settings` while it is already open toggles it closed (like
-> Noctalia Settings), and the Keybinds editor is removed. When the base config
-> is managed outside the app (for example by Nix), keep keybinds in the owning
-> config file instead of the GUI override layer.
+> Noctalia Settings), the Keybinds editor is removed, and display changes can
+> be tried with an automatic detached rollback. Unsaved drafts survive closing
+> the window; Apply opens a review of pending changes first. Rules & Devices
+> and Backups pages cover layer rules, scratchpads, input devices, security
+> rules, and snapshot restore/delete. When the base config is managed outside
+> the app (for example by Nix), keep keybinds in the owning config file instead
+> of the GUI override layer.
 
-**Version 0.2.0.** Settings pages: Overview, General, Displays, Autostart, Hot Corners, Appearance, Animations, Icons, Cursors, Input, Keybinds, Layout & Workspaces, Window Rules, Default Apps, and Advanced.
+**Version 0.2.0.** Settings pages: Overview, General, Displays, Autostart, Hot Corners, Appearance, Animations, Icons, Cursors, Input, Keybinds, Layout & Workspaces, Window Rules, Rules & Devices, Default Apps, Advanced, and Backups.
 
 ## Quick start
 

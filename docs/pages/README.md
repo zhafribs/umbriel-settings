@@ -7,6 +7,8 @@
 - [Layout & Workspaces page](layout.md)
 - [Window Rules page](window-rules.md)
 - [Advanced page](advanced.md)
+- [Rules & Devices page](rules-devices.md)
+- [Backups page](backups.md)
 - [Hot Corners page](hot-corners.md)
 - [Autostart page](autostart.md)
 - [Displays page](displays.md)

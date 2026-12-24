@@ -2,6 +2,7 @@
 
 #include "core/log.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
 #include <cstddef>
@@ -17,6 +18,8 @@
 #include <string_view>
 #include <system_error>
 #include <unistd.h>
+
+#include <vector>
 
 namespace {
 
@@ -189,7 +192,115 @@ namespace files {
       kLog.warn("could not back up {}", path.string());
       return {};
     }
+    (void)writeTextAtomic(backup.string() + ".meta", normalizedPath(path) + "\n", nullptr);
     return backup;
+  }
+
+  namespace {
+    std::filesystem::path normalizedForCompare(const std::filesystem::path& path) {
+      std::error_code ec;
+      const auto canonical = std::filesystem::weakly_canonical(path, ec);
+      if (!ec && !canonical.empty()) {
+        return canonical;
+      }
+      const auto absolute = std::filesystem::absolute(path, ec);
+      return (ec ? path : absolute).lexically_normal();
+    }
+
+    bool isInsideBackupDirectory(const std::filesystem::path& path) {
+      std::error_code ec;
+      const auto parent = normalizedForCompare(path.parent_path());
+      const auto directory = normalizedForCompare(backupDirectory());
+      return parent == directory && path.filename().string().ends_with(".bak");
+    }
+
+    std::string targetFromMeta(const std::filesystem::path& backup) {
+      std::string text;
+      if (!readText(backup.string() + ".meta", text, nullptr)) {
+        return {};
+      }
+      while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) {
+        text.pop_back();
+      }
+      return text;
+    }
+  } // namespace
+
+  std::vector<BackupInfo> listBackups() {
+    std::vector<BackupInfo> backups;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(backupDirectory(), ec) || ec) {
+      return backups;
+    }
+    for (const auto& entry : std::filesystem::directory_iterator(backupDirectory(), ec)) {
+      if (ec) {
+        break;
+      }
+      if (!entry.is_regular_file(ec) || ec) {
+        continue;
+      }
+      const std::filesystem::path path = entry.path();
+      if (!path.filename().string().ends_with(".bak")) {
+        continue;
+      }
+      BackupInfo info;
+      info.path = path;
+      const std::string target = targetFromMeta(path);
+      if (!target.empty()) {
+        info.target = target;
+      }
+      info.size = entry.file_size(ec);
+      if (ec) {
+        info.size = 0;
+      }
+      backups.push_back(std::move(info));
+    }
+    std::sort(backups.begin(), backups.end(), [](const BackupInfo& lhs, const BackupInfo& rhs) {
+      std::error_code ec;
+      const auto lhsTime = std::filesystem::last_write_time(lhs.path, ec);
+      const auto rhsTime = std::filesystem::last_write_time(rhs.path, ec);
+      if (!ec && lhsTime != rhsTime) {
+        return lhsTime > rhsTime;
+      }
+      return lhs.path.filename().string() > rhs.path.filename().string();
+    });
+    return backups;
+  }
+
+  bool restoreBackup(const std::filesystem::path& backup, std::string* error) {
+    if (!isInsideBackupDirectory(backup)) {
+      setError(error, "refusing to restore a file outside the backup directory");
+      return false;
+    }
+    const std::string targetText = targetFromMeta(backup);
+    if (targetText.empty()) {
+      setError(error, "this backup has no recorded target path");
+      return false;
+    }
+    std::string content;
+    if (!readText(backup, content, error)) {
+      return false;
+    }
+    const std::filesystem::path target(targetText);
+    const std::filesystem::path safety = backupFile(target);
+    (void)safety;
+    return writeTextAtomic(target, content, error);
+  }
+
+  bool deleteBackup(const std::filesystem::path& backup, std::string* error) {
+    if (!isInsideBackupDirectory(backup)) {
+      setError(error, "refusing to delete a file outside the backup directory");
+      return false;
+    }
+    std::error_code ec;
+    std::filesystem::remove(backup, ec);
+    if (ec) {
+      setError(error, "could not delete " + backup.string() + ": " + ec.message());
+      return false;
+    }
+    std::error_code metaEc;
+    std::filesystem::remove(backup.string() + ".meta", metaEc);
+    return true;
   }
 
 } // namespace files

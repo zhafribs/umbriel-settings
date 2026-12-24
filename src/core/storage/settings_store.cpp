@@ -51,6 +51,22 @@ namespace settings {
     }
   }
 
+  bool Store::loadText(std::string_view content, std::string* error) {
+    try {
+      m_table = toml::parse(content);
+    } catch (const toml::parse_error& parseError) {
+      m_loadError = "invalid managed settings file: " + std::string(parseError.description());
+      if (error != nullptr) {
+        *error = m_loadError;
+      }
+      return false;
+    }
+    m_loaded = true;
+    m_dirty = true;
+    m_loadError.clear();
+    return true;
+  }
+
   bool Store::save(std::string* error) {
     if (!m_loaded) {
       if (error != nullptr) {

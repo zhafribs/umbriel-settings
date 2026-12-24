@@ -10,11 +10,13 @@
 #include "core/schema/schema.h"
 #include "core/schema/schema_values.h"
 #include "core/storage/settings_store.h"
+#include "core/storage/trial.h"
 #include "core/system/umbriel.h"
 #include "core/rules/window_rules.h"
 #include "core/rules/workspace_rules.h"
 #include "core/rules/workspaces.h"
 #include "render/animation/animation_manager.h"
+#include "core/timer_manager.h"
 #include "render/scene/input_dispatcher.h"
 #include "ui/controls/scroll_view.h"
 
@@ -79,12 +81,14 @@ private:
     Keybinds,
     Layout,
     WindowRules,
+    RulesDevices,
     HotCorners,
     Autostart,
     Icons,
     Cursors,
     DefaultApps,
     Advanced,
+    Backups,
     Count,
   };
 
@@ -98,7 +102,7 @@ private:
 
   [[nodiscard]] static const PageInfo& pageInfo(Page page);
   [[nodiscard]] static std::string_view pageGroup(Page page);
-  [[nodiscard]] static const std::array<Page, 15>& allPages();
+  [[nodiscard]] static const std::array<Page, 17>& allPages();
   [[nodiscard]] static Page pageFromId(std::string_view id);
   [[nodiscard]] static bool isContentSearchPage(Page page);
 
@@ -125,6 +129,13 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildWindowRulesPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRuleEditor(float scale);
   [[nodiscard]] std::unique_ptr<Node> buildWindowRulePicker(float scale);
+  [[nodiscard]] std::unique_ptr<Node> buildRulesDevicesPage(Renderer& renderer, float scale, Flex& header);
+  void selectTableTab(std::string id);
+  void refreshTableRules();
+  void resetTableRules();
+  void setManagedTableRules(const std::vector<nlohmann::json>& rules);
+  void addTableRuleField(Flex& parent, const schema::Option& option, std::string_view suffix,
+                         nlohmann::json& draft, float scale);
   void addWindowRuleField(
       Flex& parent, const window_rules::RuleField& field, const window_rules::GeometryKeys& geometry,
       nlohmann::json& draft, float scale
@@ -141,6 +152,7 @@ private:
   [[nodiscard]] std::unique_ptr<Node> buildDisplaysPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildDisplayArrangement(float scale, float canvasWidth);
   [[nodiscard]] std::unique_ptr<Node> buildAdvancedPage(Renderer& renderer, float scale, Flex& header);
+  [[nodiscard]] std::unique_ptr<Node> buildBackupsPage(Renderer& renderer, float scale, Flex& header);
   [[nodiscard]] std::unique_ptr<Node> buildSearchResults(float scale);
   [[nodiscard]] bool pageMatchesSearch(const PageInfo& info) const;
   [[nodiscard]] bool pageSupportsOverriddenFilter() const;
@@ -198,7 +210,24 @@ private:
   void clearAdvancedCaches();
   void captureAdvancedBaseline();
   [[nodiscard]] bool hasPendingChanges() const;
-  void applyChanges();
+  [[nodiscard]] bool canTryDisplays() const;
+  void openReview();
+  [[nodiscard]] std::unique_ptr<Node> buildReviewPage(float scale);
+  [[nodiscard]] std::vector<std::string> pendingChangeSummary() const;
+  void scheduleDraftSave();
+  [[nodiscard]] static std::filesystem::path draftPath();
+  void saveDraft();
+  void clearDraft();
+  void restoreDraft();
+  void applyChanges(bool trialMode = false);
+  void tryChanges();
+  void keepTrial();
+  void revertTrial();
+  void updateTrialState();
+  void adoptPendingTrial();
+  void resetTrialState();
+  void reloadAfterTrial(std::string_view notice);
+  void refreshLiveState();
   void discardChanges();
   void reloadManagedStore();
   void reloadConfiguration();
@@ -249,6 +278,18 @@ private:
   std::string m_outputsStoreError;
   std::string m_applyNotice;
   bool m_applyNoticeError = false;
+  std::string m_trialId;
+  std::filesystem::path m_trialTokenPath;
+  long long m_trialDeadlineMs = 0;
+  int m_trialShownSeconds = -1;
+  Timer m_trialTimer;
+  bool m_reviewOpen = false;
+  std::filesystem::path m_pendingDeleteBackup;
+  bool m_draftRestoring = false;
+  Timer m_draftTimer;
+  Timer m_liveTimer;
+  std::string m_liveOutputsSignature;
+  std::string m_liveWindowsSignature;
 
   std::vector<icon_theme::Theme> m_iconThemes;
   icons::Draft m_icons;
@@ -313,6 +354,16 @@ private:
   std::string m_windowRuleCaptureNotice;
   bool m_windowRulePickerOpen = false;
   bool m_windowRuleShowHidden = false;
+  std::string m_tableTab = "layer_rule";
+  std::vector<nlohmann::json> m_tableEffective;
+  std::vector<nlohmann::json> m_tableManaged;
+  std::optional<nlohmann::json> m_tableDraft;
+  std::optional<std::size_t> m_tableEditIndex;
+  std::string m_tableError;
+  std::string m_tableNotice;
+  bool m_tableNoticeError = false;
+  std::vector<umbriel::LayerSurface> m_tableLayers;
+  std::string m_tableLayersError;
   bool m_advancedShowAll = false;
   bool m_advancedModifiedOnly = false;
   std::set<std::string> m_advancedExpanded;
