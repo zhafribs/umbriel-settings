@@ -63,10 +63,15 @@ namespace {
 
   void openKeybindsFile(const std::filesystem::path& path) {
     const std::string quoted = shellQuote(path.string());
+    // gio resolves application/toml through the text/plain/editor fallback;
+    // xdg-open falls back to $BROWSER and Firefox downloads the .toml file.
     const command::Result spawned =
-        command::run({"umbriel", "msg", "spawn", "xdg-open " + quoted}, std::chrono::milliseconds(3000));
+        command::run({"umbriel", "msg", "spawn", "gio open " + quoted}, std::chrono::milliseconds(3000));
     if (!spawned.ok()) {
-      (void)command::run({"xdg-open", path.string()}, std::chrono::milliseconds(1500));
+      const command::Result gio = command::run({"gio", "open", path.string()}, std::chrono::milliseconds(1500));
+      if (!gio.ok()) {
+        (void)command::run({"xdg-open", path.string()}, std::chrono::milliseconds(1500));
+      }
     }
   }
 
