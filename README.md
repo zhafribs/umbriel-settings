@@ -11,7 +11,7 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 > be tried with an automatic detached rollback. Unsaved drafts survive closing
 > the window; Apply opens a review of pending changes first. Rules & Devices
 > and Backups pages cover layer rules, scratchpads, input devices, security
-> rules, and snapshot restore/delete. When the base config is managed outside
+> rules, environment variables, and snapshot restore/delete. When the base config is managed outside
 > the app (for example by Nix), keep keybinds in the owning config file instead
 > of the GUI override layer.
 

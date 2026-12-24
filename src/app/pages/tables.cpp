@@ -25,7 +25,7 @@ namespace {
     std::string_view description;
   };
 
-  constexpr std::array<TableDef, 4> kTables{{
+  constexpr std::array<TableDef, 5> kTables{{
       {"layer_rule", "Layer Rules", "layer_rule", "stack-2",
        "Match layer-shell surfaces such as the Noctalia bar, panels, notifications and OSD."},
       {"scratchpad", "Scratchpads", "scratchpad", "notes",
@@ -34,6 +34,8 @@ namespace {
        "Per-device overrides for keyboards, mice, touchpads and tablets."},
       {"security_context_rule", "Security Rules", "security_context_rule", "shield-lock",
        "Allow selected sandboxed applications to access protocol globals."},
+      {"environment", "Environment", "environment", "variable",
+       "Environment variables passed to the Umbriel session and launched programs."},
   }};
 
   const TableDef& currentTable(std::string_view id) {
@@ -127,6 +129,11 @@ namespace {
         summary += std::to_string(rule["allow_globals"].size()) + " global(s)";
       }
       return summary.empty() ? "Security context rule" : summary;
+    }
+    if (table.id == "environment") {
+      const std::string name = stringField("name");
+      const std::string value = stringField("value");
+      return name.empty() ? "Unnamed variable" : name + " = " + value;
     }
     return rule.dump();
   }
@@ -234,6 +241,49 @@ void SettingsWindow::refreshTableRules() {
   m_tableManaged.clear();
   m_tableEffective.clear();
   m_tableError.clear();
+  if (table.id == "environment") {
+    if (const toml::table* environment = m_store.getTable("environment")) {
+      for (const auto& [key, node] : *environment) {
+        if (node.is_string()) {
+          m_tableManaged.push_back({
+              {"name", key.str()},
+              {"value", node.value<std::string>().value_or("")},
+          });
+        }
+      }
+    }
+    const command::Result result = command::run(
+        {"umbriel", "config", "get", "environment", "--json"}, std::chrono::seconds(10)
+    );
+    if (result.ok() && !result.out.empty()) {
+      try {
+        nlohmann::json parsed = nlohmann::json::parse(result.out);
+        if (parsed.is_object() && parsed.contains("value")) {
+          parsed = parsed["value"];
+        }
+        if (parsed.is_object()) {
+          for (const auto& [name, value] : parsed.items()) {
+            if (value.is_string()) {
+              m_tableEffective.push_back({
+                  {"name", name},
+                  {"value", value.get<std::string>()},
+              });
+            }
+          }
+        }
+      } catch (const nlohmann::json::exception& error) {
+        m_tableError = std::string("could not parse Environment: ") + error.what();
+      }
+    } else if (!result.ok()) {
+      std::string error = StringUtils::trim(result.err);
+      if (!error.contains("unknown config key")) {
+        m_tableError = error.empty() ? "could not read the effective Environment" : error;
+      }
+    }
+    m_tableLayers.clear();
+    m_tableLayersError.clear();
+    return;
+  }
   if (const toml::array* array = m_store.getArray(table.path)) {
     for (const toml::node& node : *array) {
       if (node.is_table()) {
@@ -275,6 +325,21 @@ void SettingsWindow::refreshTableRules() {
 
 void SettingsWindow::setManagedTableRules(const std::vector<nlohmann::json>& rules) {
   const TableDef& table = currentTable(m_tableTab);
+  if (table.id == "environment") {
+    (void)m_store.remove("environment");
+    for (const nlohmann::json& rule : rules) {
+      if (!rule.is_object() || !rule.contains("name") || !rule["name"].is_string()) {
+        continue;
+      }
+      const std::string name = rule["name"].get<std::string>();
+      if (name.empty()) {
+        continue;
+      }
+      m_store.setString("environment." + name, rule.value("value", std::string{}));
+    }
+    m_tableManaged = rules;
+    return;
+  }
   if (rules.empty()) {
     (void)m_store.remove(table.path);
   } else {
@@ -574,27 +639,69 @@ std::unique_ptr<Node> SettingsWindow::buildRulesDevicesPage(Renderer& renderer, 
         *page, m_tableEditIndex.has_value() ? "Edit " + std::string(table.title) : "Add " + std::string(table.title),
         scale, nullptr
     );
-    const std::string prefix = std::string(table.path) + "[].";
-    int shownFields = 0;
-    for (const schema::Option& option : m_schema.options) {
-      if (!option.path.starts_with(prefix) || schema::isContainer(option.kind)
-          || schema::isPlaceholderPath(option.path) || !editableKind(option.kind)) {
-        continue;
-      }
-      const std::string suffix = option.path.substr(prefix.size());
-      if (!query.empty() && !StringUtils::containsInsensitive(option.path, query)
-          && !StringUtils::containsInsensitive(schema_meta::fieldMeta(option.path).label, query)) {
-        continue;
-      }
-      addTableRuleField(*editor, option, suffix, draft, scale);
-      ++shownFields;
-    }
-    if (shownFields == 0) {
+    if (table.id == "environment") {
+      const std::string name = draft.value("name", std::string{});
+      const std::string value = draft.value("value", std::string{});
       editor->addChild(makeLabel(
-          m_schemaError.empty() ? "This Umbriel schema does not expose editable fields for this table."
-                                : m_schemaError,
-          Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
+          "Variable name", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface),
+          FontWeight::Bold
       ));
+      editor->addChild(ui::input({
+          .value = name,
+          .placeholder = "e.g. MOZ_ENABLE_WAYLAND",
+          .fontSize = Style::fontSizeBody * scale,
+          .controlHeight = Style::controlHeight * scale,
+          .horizontalPadding = Style::spaceSm * scale,
+          .clearButtonEnabled = true,
+          .height = Style::controlHeight * scale,
+          .onChange =
+              [this](const std::string& text) {
+                if (m_tableDraft.has_value()) {
+                  jsonSetField(*m_tableDraft, "name", StringUtils::trim(text));
+                }
+              },
+      }));
+      editor->addChild(makeLabel(
+          "Value", Style::fontSizeBody * scale, colorSpecFromRole(ColorRole::OnSurface), FontWeight::Bold
+      ));
+      editor->addChild(ui::input({
+          .value = value,
+          .placeholder = "Value",
+          .fontSize = Style::fontSizeBody * scale,
+          .controlHeight = Style::controlHeight * scale,
+          .horizontalPadding = Style::spaceSm * scale,
+          .clearButtonEnabled = true,
+          .height = Style::controlHeight * scale,
+          .onChange =
+              [this](const std::string& text) {
+                if (m_tableDraft.has_value()) {
+                  jsonSetField(*m_tableDraft, "value", text);
+                }
+              },
+      }));
+    } else {
+      const std::string prefix = std::string(table.path) + "[].";
+      int shownFields = 0;
+      for (const schema::Option& option : m_schema.options) {
+        if (!option.path.starts_with(prefix) || schema::isContainer(option.kind)
+            || schema::isPlaceholderPath(option.path) || !editableKind(option.kind)) {
+          continue;
+        }
+        const std::string suffix = option.path.substr(prefix.size());
+        if (!query.empty() && !StringUtils::containsInsensitive(option.path, query)
+            && !StringUtils::containsInsensitive(schema_meta::fieldMeta(option.path).label, query)) {
+          continue;
+        }
+        addTableRuleField(*editor, option, suffix, draft, scale);
+        ++shownFields;
+      }
+      if (shownFields == 0) {
+        editor->addChild(makeLabel(
+            m_schemaError.empty() ? "This Umbriel schema does not expose editable fields for this table."
+                                  : m_schemaError,
+            Style::fontSizeCaption * scale, colorSpecFromRole(ColorRole::Error)
+        ));
+      }
     }
     auto actions = ui::row({
         .align = FlexAlign::Center,
@@ -613,6 +720,17 @@ std::unique_ptr<Node> SettingsWindow::buildRulesDevicesPage(Renderer& renderer, 
             [this, tableId = std::string(table.id)]() {
               if (!m_tableDraft.has_value()) {
                 return;
+              }
+              if (tableId == "environment") {
+                const std::string name = m_tableDraft->value("name", std::string{});
+                if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_')
+                    || !std::all_of(name.begin(), name.end(), [](unsigned char c) {
+                         return std::isalnum(c) != 0 || c == '_';
+                       })) {
+                  m_tableError = "Set a valid variable name (letters, digits and underscore).";
+                  requestRebuild();
+                  return;
+                }
               }
               if (tableId == "layer_rule" && !window_rules::hasSelectors(*m_tableDraft)) {
                 m_tableError = "Set a namespace pattern before saving the layer rule.";
