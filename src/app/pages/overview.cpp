@@ -62,7 +62,12 @@ std::unique_ptr<Node> SettingsWindow::buildOverview(float scale, Flex& header) {
         std::format("Noctalia noctalia-ui {} (vendored)", UMBRIEL_NOCTALIA_UI_VERSION), scale
     );
     addStatusRow(*build, "App ID", "dev.noctalia.UmbrielSettings", scale);
-    addStatusRow(*build, "Binary", std::format("umbriel-settings {}", UMBRIEL_SETTINGS_VERSION), scale);
+    std::string binary = std::format("umbriel-settings {}", UMBRIEL_SETTINGS_VERSION);
+    const std::string_view revision = UMBRIEL_SETTINGS_REVISION;
+    if (!revision.empty() && revision != "unknown") {
+      binary += std::format(" ({})", revision);
+    }
+    addStatusRow(*build, "Binary", binary, scale);
     addStatusRow(*build, "Asset root", m_assets.appRoot.string(), scale, true);
   }
 

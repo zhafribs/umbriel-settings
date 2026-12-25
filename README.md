@@ -15,7 +15,7 @@ A standalone settings application for the [Umbriel](https://github.com/noctalia-
 > the app (for example by Nix), keep keybinds in the owning config file instead
 > of the GUI override layer.
 
-**Version 0.2.0.** Settings pages: Overview, General, Displays, Autostart, Hot Corners, Appearance, Animations, Icons, Cursors, Input, Keybinds, Layout & Workspaces, Window Rules, Rules & Devices, Default Apps, Advanced, and Backups.
+**Version 0.3.0.** Settings pages: Overview, General, Displays, Autostart, Hot Corners, Appearance, Animations, Icons, Cursors, Input, Keybinds, Layout & Workspaces, Window Rules, Rules & Devices, Default Apps, Advanced, and Backups.
 
 ## Quick start
 

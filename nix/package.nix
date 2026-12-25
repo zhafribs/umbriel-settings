@@ -24,6 +24,7 @@
   nlohmann_json,
   tomlplusplus,
   autoAddDriverRunpath,
+  revision ? "",
 }:
 
 let
@@ -90,7 +91,7 @@ stdenv.mkDerivation {
   ];
 
   mesonBuildType = "release";
-  mesonFlags = [ "-Dtests=disabled" ];
+  mesonFlags = [ "-Dtests=disabled" "-Drevision=${revision}" ];
 
   meta = with lib; {
     description = "Standalone settings application for the Umbriel Wayland compositor";

@@ -23,6 +23,18 @@ cpp = meson.get_compiler('cpp')
 noctalia_ui_build_codecs = true
 noctalia_ui_system_wuffs = false
 noctalia_ui_version = fs.read('vendor/noctalia-ui/VERSION').strip()
+
+revision = get_option('revision')
+git = find_program('git', required: false)
+if revision == '' and git.found()
+  _git_rev = run_command(git, 'rev-parse', '--short', 'HEAD', check: false)
+  if _git_rev.returncode() == 0
+    revision = _git_rev.stdout().strip()
+  endif
+endif
+if revision == ''
+  revision = 'unknown'
+endif
 subdir('vendor/noctalia-ui')
 
 nlohmann_dep = dependency('nlohmann_json')
@@ -33,6 +45,7 @@ gio_dep = dependency('gio-2.0')
 app_cpp_args = [
   '-Wno-missing-field-initializers',
   '-DUMBRIEL_SETTINGS_VERSION="' + meson.project_version() + '"',
+  '-DUMBRIEL_SETTINGS_REVISION="' + revision + '"',
   '-DUMBRIEL_NOCTALIA_UI_VERSION="' + noctalia_ui_version + '"',
   '-DUMBRIEL_SETTINGS_INSTALL_PREFIX="' + get_option('prefix') + '"',
   '-DUMBRIEL_SETTINGS_INSTALL_DATADIR="' + get_option('datadir') + '"',

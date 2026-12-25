@@ -29,7 +29,9 @@
       packages = forEachSystem (
         { pkgs, ... }:
         rec {
-          default = pkgs.callPackage ./nix/package.nix { };
+          default = pkgs.callPackage ./nix/package.nix {
+            revision = self.shortRev or self.rev or "";
+          };
           umbriel-settings = default;
         }
       );

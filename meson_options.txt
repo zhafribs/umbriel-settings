@@ -1,1 +1,2 @@
 option('tests', type: 'feature', value: 'auto', description: 'Build the core unit tests')
+option('revision', type: 'string', value: '', description: 'Build revision shown in Build details')
