@@ -57,7 +57,7 @@ package keeps tests disabled.
 | `src/app/` | Window, chrome, palette, schema forms, and the settings pages under `src/app/pages/`. |
 | `src/core/` | Reusable logic grouped into `schema/`, `storage/`, `rules/`, `desktop/`, `system/`. |
 | `tests/` | Test binaries for core, desktop, and schema behavior. |
-| `vendor/noctalia-ui/` | Vendored Noctalia UI library (5.6.0); patches in `vendor/patches/`. |
+| `vendor/noctalia-ui/` | Vendored Noctalia UI library (5.8.0); patches in `vendor/patches/`. |
 | `nix/` | Nix package and development shell. |
 | `assets/` | App icon and desktop entry. |
 | `docs/` | Architecture, development, configuration, pages, and vendoring docs. |

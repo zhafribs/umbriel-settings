@@ -13,7 +13,7 @@ and keybind-recorder handling for Umbriel) and must build reproducibly without
 a local Noctalia checkout.
 
 ## Decision
-Keep Noctalia's `lib/` under `vendor/noctalia-ui/`, pinned to 5.6.0, and store
+Keep Noctalia's `lib/` under `vendor/noctalia-ui/`, pinned to 5.8.0, and store
 local changes as `vendor/patches/0001-umbriel-local-patches.patch`.
 `scripts/sync-noctalia-ui.sh` refreshes the copy and applies the patches.
 

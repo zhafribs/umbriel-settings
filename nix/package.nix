@@ -44,7 +44,7 @@ let
       && !(atRoot && (name == "result" || lib.hasPrefix "result-" name));
   };
   # Noctalia's UI library needs a recent stb_image_resize2.h. Keep the same
-  # revision Noctalia 5.6.0 builds against.
+  # revision Noctalia 5.8.0 builds against.
   stb' = stb.overrideAttrs (_: {
     version = "unstable-2025-10-26";
     src = fetchFromGitHub {

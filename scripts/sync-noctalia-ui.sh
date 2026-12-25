@@ -40,4 +40,8 @@ for file in VENDORED.md VERSION; do
   fi
 done
 
+# The Nix store preserves old upstream mtimes; bump them so incremental
+# Meson builds recompile the refreshed library instead of reusing stale objects.
+find "$DEST" -type f -exec touch {} +
+
 echo "Synced $DEST from $SOURCE and applied $(ls "$PATCHES"/*.patch 2>/dev/null | wc -l) patch(es)."
